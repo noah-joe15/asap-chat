@@ -17,6 +17,8 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
     <title>Secret Lobby</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
     <!-- Font Awesome -->
     <link
@@ -404,6 +406,8 @@
 
 <script type="module">
 
+import { loadKeys, encrypt, decrypt } from "./crypto.js";
+
 import {
     initializeApp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
@@ -438,7 +442,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.4.0";
+const APP_VERSION = "3.5.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -739,7 +743,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Deleting your messages is fixed. Tap the bin on a message you sent.</p>
+        <p>New messages and voice notes are now end-to-end encrypted.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -754,6 +758,8 @@ window.addEventListener("appReady", () => {
 
 
 function enterApp(user) {
+    keysReady = publishKey(user);
+    keysReady.catch(e => alert("Encryption could not start: " + e.message));
     getDoc(doc(db, "users", user.uid)).then(d => {
         if (d.data()?.photo) showMyPhoto(d.data().photo);
     });
@@ -794,6 +800,47 @@ document.getElementById("invite-btn").onclick = async () => {
         if (e.name !== "AbortError") prompt("Copy your invite link:", link);
     }
 };
+
+let keysReady = null;
+
+async function publishKey(user) {
+    const keys = await loadKeys(user.uid);
+    const me = await getDoc(doc(db, "users", user.uid));
+    if (me.data()?.publicKey !== keys.publicKey)
+        await updateDoc(doc(db, "users", user.uid), { publicKey: keys.publicKey });
+    return keys;
+}
+
+// Never falls back to plain text: if a member has no key yet, nothing is sent
+async function encryptFor(chatId, text) {
+    const mine = await keysReady;
+    const chat = await getDoc(doc(db, "chats", chatId));
+    const recipients = {};
+    for (const uid of chat.data().members) {
+        const user = uid === currentUser.uid ? null : (await getDoc(doc(db, "users", uid))).data();
+        const key = user ? user.publicKey : mine.publicKey;
+        if (!key) throw new Error(`${user?.username || "A member"} needs to open the updated app once before you can send them messages.`);
+        recipients[uid] = key;
+    }
+    return encrypt(mine, recipients, text);
+}
+
+async function reveal(bubble, msg) {
+    const box = bubble.querySelector(".secret");
+    try {
+        const plain = await decrypt(await keysReady, currentUser.uid, msg.enc);
+        if (msg.type === "voice") {
+            const audio = document.createElement("audio");
+            audio.controls = true;
+            audio.className = "voice-note-player";
+            audio.src = plain;
+            box.replaceChildren(audio);
+        } else box.textContent = plain;
+        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    } catch (e) {
+        box.textContent = "🔒 This message can't be read on this device.";
+    }
+}
 
 function showJoin() {
     currentUser = null;
@@ -1521,6 +1568,8 @@ function renderMessage(
     bubble.dataset.msg = docSnap.id;
     bubble.dataset.ts = msg.timestamp?.toMillis() || "";
 
+    if (msg.enc) contentHtml = `${isMe ? "" : `<div class="sender-name">${esc(msg.senderName || "User")}</div>`}<div class="secret message-text">🔒 Decrypting...</div>`;
+
     bubble.innerHTML = `
 
         ${deleteBtn}
@@ -1528,15 +1577,14 @@ function renderMessage(
         ${contentHtml}
 
         <span class="msg-time">
-            ${getSmartTime(msg.timestamp)}${isMe ? ' <i class="tick"></i>' : ""}
+            ${msg.enc ? "" : "Not encrypted · "}${getSmartTime(msg.timestamp)}${isMe ? ' <i class="tick"></i>' : ""}
         </span>
 
     `;
 
 
-    messagesContainer.appendChild(
-        bubble
-    );
+    messagesContainer.appendChild(bubble);
+    if (msg.enc) reveal(bubble, msg);
 
 }
 
@@ -1653,6 +1701,8 @@ sendBtn.addEventListener(
         }
 
 
+        const chatId = currentChatId;
+
         sendBtn.disabled =
             true;
 
@@ -1685,12 +1735,12 @@ sendBtn.addEventListener(
                 collection(
                     db,
                     "chats",
-                    currentChatId,
+                    chatId,
                     "messages"
                 ),
                 {
                     type: "text",
-                    text: text,
+                    enc: await encryptFor(chatId, text),
                     senderId:
                         currentUser.uid,
                     senderName:
@@ -1705,7 +1755,7 @@ sendBtn.addEventListener(
                 doc(
                     db,
                     "chats",
-                    currentChatId
+                    chatId
                 ),
                 {
                     [`typing.${currentUser.uid}`]:
@@ -1720,7 +1770,7 @@ sendBtn.addEventListener(
                 doc(
                     db,
                     "chats",
-                    currentChatId
+                    chatId
                 );
 
 
@@ -1789,7 +1839,7 @@ sendBtn.addEventListener(
             console.error(e);
 
             alert(
-                "Failed to send message."
+                "Failed to send message. " + e.message
             );
 
         } finally {
@@ -1848,10 +1898,10 @@ micBtn.addEventListener(
                     });
 
 
+            const chatId = currentChatId;
+
             mediaRecorder =
-                new MediaRecorder(
-                    stream
-                );
+                new MediaRecorder(stream, { audioBitsPerSecond: 32000 });
 
 
             audioChunks = [];
@@ -1937,15 +1987,14 @@ micBtn.addEventListener(
                                         collection(
                                             db,
                                             "chats",
-                                            currentChatId,
+                                            chatId,
                                             "messages"
                                         ),
                                         {
                                             type:
                                                 "voice",
 
-                                            audioData:
-                                                reader.result,
+                                            enc: await encryptFor(chatId, reader.result),
 
                                             senderId:
                                                 currentUser.uid,
@@ -1965,7 +2014,7 @@ micBtn.addEventListener(
                                     );
 
                                     alert(
-                                        "Failed to send voice note."
+                                        "Failed to send voice note. " + error.message
                                     );
 
                                 }
