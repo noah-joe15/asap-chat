@@ -67,6 +67,8 @@
 
         <h1 class="text-2xl font-bold mb-1 text-white">Secret Lobby</h1>
         <p class="join-sub">Pick a name and start chatting</p>
+        <label class="photo-pick" for="photo-input"><span id="join-photo" class="chat-avatar"><i class="fa-solid fa-camera"></i></span>Add a photo (optional)</label>
+        <input id="photo-input" type="file" accept="image/*" hidden>
         <input id="username-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Your name" class="glass-input w-full p-3 rounded-xl mb-3 text-white">
         <button id="join-btn" class="btn-primary w-full p-3 rounded-xl font-semibold">Start chatting <i class="fa-solid fa-arrow-right ml-2"></i></button>
     </div>
@@ -117,6 +119,8 @@
                 >
 
             </div>
+
+            <button id="profile-btn" class="icon-btn" title="Change profile picture"><span id="my-photo" class="chat-avatar"><i class="fa-solid fa-camera"></i></span></button>
 
             <button id="invite-btn" class="icon-btn" title="Invite with a link"><i class="fa-solid fa-link"></i></button>
 
@@ -432,7 +436,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.1.0";
+const APP_VERSION = "3.2.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -453,11 +457,35 @@ const db = getFirestore(app);
    AUDIO
 ========================================================= */
 
-const notificationSound = new Audio(
-    "https://actions.google.com/sounds/v1/cartoon/pop.ogg"
-);
+// Loud three-note chime, generated in the browser so there is no sound file to load
+let audioCtx = null, lastDing = 0;
 
-notificationSound.volume = 0.5;
+function unlockAudio() { // browsers only allow sound after a tap or key press
+    audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state !== "running") audioCtx.resume();
+}
+["pointerdown", "keydown"].forEach(t => document.addEventListener(t, unlockAudio));
+
+function ding() {
+    if (!audioCtx || Date.now() - lastDing < 600) return;
+    lastDing = Date.now();
+    const limiter = audioCtx.createDynamicsCompressor();
+    limiter.connect(audioCtx.destination);
+    [880, 1175, 1568].forEach((hz, i) => {
+        const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+        const at = audioCtx.currentTime + i * 0.13;
+        osc.type = "triangle";
+        osc.frequency.value = hz;
+        gain.gain.setValueAtTime(1, at);
+        gain.gain.exponentialRampToValueAtTime(0.01, at + 0.4);
+        osc.connect(gain).connect(limiter);
+        osc.start(at);
+        osc.stop(at + 0.4);
+    });
+    navigator.vibrate?.([120, 60, 120]);
+}
+
+const unreadSeen = new Map();
 
 
 /* =========================================================
@@ -714,7 +742,7 @@ window.addEventListener("appReady", () => {
 
         updateMessage.innerHTML =
             `<strong>New Update!</strong>
-             Read receipts, typing notice, Esc and swipe to leave a chat.
+             Profile pictures and a louder notification sound.
              <button id="refresh-app-btn"
                      class="update-btn">
                  Refresh Now
@@ -753,6 +781,9 @@ window.addEventListener("appReady", () => {
 
 
 function enterApp(user) {
+    getDoc(doc(db, "users", user.uid)).then(d => {
+        if (d.data()?.photo) showMyPhoto(d.data().photo);
+    });
     currentUser = user;
     loginScreen.classList.add("hidden");
     appScreen.classList.remove("hidden");
@@ -812,7 +843,7 @@ joinBtn.onclick = async () => {
         const user = auth.currentUser || (await signInAnonymously(auth)).user;
         const taken = await getDocs(query(collection(db, "users"), where("username", "==", name)));
         if (taken.docs.some(d => d.id !== user.uid)) return alert("That name is taken. Try another.");
-        await setDoc(doc(db, "users", user.uid), { username: name, createdAt: serverTimestamp() });
+        await setDoc(doc(db, "users", user.uid), { username: name, createdAt: serverTimestamp(), ...(pickedPhoto && { photo: pickedPhoto }) });
         enterApp(user);
     } catch (e) {
         alert("Could not join: " + e.message);
@@ -871,6 +902,36 @@ messageInput.addEventListener(
 
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/* Profile pictures: cropped to a small square and saved on the user record */
+let pickedPhoto = null;
+const isPhoto = v => /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/.test(v || "");
+const avatarHtml = (photo, name) => isPhoto(photo) ? `<img src="${photo}" alt="">` : esc([...String(name)][0] || "?");
+
+function showMyPhoto(photo) {
+    for (const id of ["my-photo", "join-photo"]) document.getElementById(id).innerHTML = avatarHtml(photo, "?");
+}
+
+const photoInput = document.getElementById("photo-input");
+document.getElementById("profile-btn").onclick = () => photoInput.click();
+photoInput.onchange = async () => {
+    const file = photoInput.files[0];
+    photoInput.value = "";
+    if (!file) return;
+    try {
+        const img = await createImageBitmap(file);
+        const side = Math.min(img.width, img.height);
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 160;
+        canvas.getContext("2d").drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, 160, 160);
+        const photo = canvas.toDataURL("image/jpeg", 0.8);
+        if (currentUser) await updateDoc(doc(db, "users", currentUser.uid), { photo });
+        pickedPhoto = photo;
+        showMyPhoto(photo);
+    } catch (e) {
+        alert("Could not use that picture. Try a JPG or PNG.");
+    }
+};
 
 /* Chat search and quick emoji */
 document.getElementById("chat-search").addEventListener("input", e => {
@@ -986,6 +1047,8 @@ function loadChats() {
                             const data =
                                 docSnap.data();
 
+                            let photo = null;
+
                             let displayName =
                                 data.name ||
                                 "Chat";
@@ -1030,6 +1093,8 @@ function loadChats() {
                                             userDoc.data()
                                                 .username;
 
+                                        photo = userDoc.data().photo;
+
                                         knownUsers.push({
                                             id:
                                                 otherUserId,
@@ -1059,6 +1124,9 @@ function loadChats() {
                                 ] || 0;
 
 
+                            if (unreadSeen.has(docSnap.id) && unreadCount > unreadSeen.get(docSnap.id) && docSnap.id !== currentChatId) ding();
+                            unreadSeen.set(docSnap.id, unreadCount);
+
                             const div =
                                 document.createElement(
                                     "div"
@@ -1077,7 +1145,7 @@ function loadChats() {
                             div.innerHTML = `
 
                                 <div class="chat-avatar">
-                                    ${esc([...displayName][0] || "?")}
+                                    ${avatarHtml(photo, displayName)}
                                 </div>
 
                                 <div class="chat-item-details">
@@ -1255,6 +1323,13 @@ async function openChat(
     clearTimeout(typingTimer);
     markRead();
 
+    const headerAvatar = document.querySelector(".chat-header-avatar");
+    headerAvatar.innerHTML = avatarHtml(null, name);
+    const otherId = chatId.includes("_") && chatId.split("_").find(id => id !== currentUser.uid);
+    if (otherId) getDoc(doc(db, "users", otherId)).then(d => {
+        if (currentChatId === chatId) headerAvatar.innerHTML = avatarHtml(d.data()?.photo, name);
+    });
+
 
     if (unsubscribeMessages)
         unsubscribeMessages();
@@ -1297,8 +1372,7 @@ async function openChat(
                     if (old) { old.dataset.ts = change.doc.data().timestamp?.toMillis() || ""; return; }
                     renderMessage(change.doc);
                     if (!initialLoad && change.doc.data().senderId !== currentUser.uid) {
-                        notificationSound.currentTime = 0;
-                        notificationSound.play().catch(() => {});
+                        ding();
                         markRead();
                     }
                 });
