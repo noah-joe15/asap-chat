@@ -115,3 +115,4 @@ button:active{transform:scale(.94)}
 .delete-msg-btn{top:2px;right:4px;width:34px;height:34px;opacity:.8;z-index:1}
 #modal:not(.hidden){display:flex}
 .chat-header-name::after{content:"🔒 End-to-end encrypted";display:block;font-size:11px;font-weight:400;color:#8fe3c0}
+.chat-header-info .chat-header-name{flex:1}

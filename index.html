@@ -227,6 +227,8 @@
                         class="chat-header-name"
                     ></div>
 
+                    <button id="group-link-btn" class="icon-btn hidden" title="Group invite link" type="button"><i class="fa-solid fa-link"></i></button>
+
                 </div>
             </div>
 
@@ -434,7 +436,8 @@ import {
     getDocs,
     updateDoc,
     increment,
-    deleteDoc
+    deleteDoc,
+    arrayUnion
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 
@@ -442,7 +445,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.5.0";
+const APP_VERSION = "3.6.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -743,7 +746,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>New messages and voice notes are now end-to-end encrypted.</p>
+        <p>Group admins can now invite people with a link.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -768,6 +771,7 @@ function enterApp(user) {
     appScreen.classList.remove("hidden");
     if (!chatsLoaded) { loadChats(); chatsLoaded = true; }
     acceptInvite();
+    acceptGroupInvite();
 }
 
 /* Invite links: ?invite=<inviter id> opens a direct chat with that person */
@@ -1359,6 +1363,7 @@ async function openChat(
 
     const chatRef = doc(db, "chats", chatId);
     chatData = null;
+    document.getElementById("group-link-btn").classList.add("hidden");
     typingIndicator.classList.add("hidden");
     clearTimeout(typingTimer);
     markRead();
@@ -1437,6 +1442,7 @@ async function openChat(
     unsubscribeTyping = onSnapshot(chatRef, docSnap => {
         if (!docSnap.exists()) return;
         chatData = docSnap.data();
+        groupLinkButton.classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
         paintTicks();
         const others = chatData.members.filter(uid => uid !== currentUser.uid);
         const stamps = Object.fromEntries(others.map(uid => [uid, chatData.typing?.[uid]?.seconds || 0]));
@@ -2198,198 +2204,62 @@ modalCancel.onclick =
 
 
 function showGroupModal() {
-
-    modalTitle.textContent =
-        "Create Group";
-
-
-    if (
-        knownUsers.length === 0
-    ) {
-
-        modalContent.innerHTML =
-            `<p class="text-white/70 mb-4">
-                You need to start a 1-on-1
-                chat with someone first.
-             </p>`;
-
-    } else {
-
-        modalContent.innerHTML = `
-
-            <input
-                id="group-name-input"
-                type="text"
-                class="glass-input w-full p-3 rounded-xl mb-4 text-white"
-                placeholder="Enter Group Name"
-            >
-
-            <h3 class="text-white font-semibold mb-3 text-sm">
-                Add Members
-            </h3>
-
-            <div
-                id="member-selection"
-                class="max-h-48 overflow-y-auto space-y-2 mb-4"
-            ></div>
-
-        `;
-
-
-        const selection =
-            document.getElementById(
-                "member-selection"
-            );
-
-
-        knownUsers.forEach(
-            user => {
-
-                const div =
-                    document.createElement(
-                        "div"
-                    );
-
-
-                div.className =
-                    "flex items-center gap-3 p-2 rounded-lg";
-
-
-                div.innerHTML = `
-
-                    <input
-                        type="checkbox"
-                        class="user-checkbox member-checkbox"
-                        value="${user.id}"
-                    >
-
-                    <div class="flex-1 text-white text-sm">
-                        ${esc(user.username)}
-                    </div>
-
-                `;
-
-
-                selection.appendChild(
-                    div
-                );
-
-            }
-        );
-
-    }
-
-
-    modal.classList.remove(
-        "hidden"
-    );
-
-
-    modalSave.onclick =
-        async () => {
-
-            if (
-                knownUsers.length ===
-                0
-            ) {
-
-                modal.classList.add(
-                    "hidden"
-                );
-
-                return;
-
-            }
-
-
-            const groupName =
-                document.getElementById(
-                    "group-name-input"
-                )
-                .value
-                .trim();
-
-
-            const selectedMembers =
-                Array.from(
-                    document.querySelectorAll(
-                        ".member-checkbox:checked"
-                    )
-                )
-                .map(
-                    cb => cb.value
-                );
-
-
-            if (!groupName) {
-
-                alert(
-                    "Please enter a group name."
-                );
-
-                return;
-
-            }
-
-
-            if (
-                selectedMembers.length ===
-                0
-            ) {
-
-                alert(
-                    "Please select at least one member."
-                );
-
-                return;
-
-            }
-
-
-            try {
-
-                await addDoc(
-                    collection(
-                        db,
-                        "chats"
-                    ),
-                    {
-                        name:
-                            groupName,
-
-                        type:
-                            "group",
-
-                        members: [
-                            currentUser.uid,
-                            ...selectedMembers
-                        ],
-
-                        createdAt:
-                            serverTimestamp(),
-
-                        unreadCounts:
-                            {}
-                    }
-                );
-
-
-                modal.classList.add(
-                    "hidden"
-                );
-
-
-            } catch (e) {
-
-                alert(
-                    "Failed to create group."
-                );
-
-            }
-
-        };
-
+    modalTitle.textContent = "Create Group";
+    modalContent.innerHTML = `<input id="group-name-input" type="text" maxlength="40" class="glass-input w-full p-3 rounded-xl mb-3" placeholder="Group name">
+        <p class="text-white/70 text-sm">You will be the admin. Invite people with the link button inside the group.</p>`;
+    modal.classList.remove("hidden");
+    modalSave.onclick = async () => {
+        const name = document.getElementById("group-name-input").value.trim();
+        if (!name) return alert("Please enter a group name.");
+        modal.classList.add("hidden");
+        try {
+            const group = await addDoc(collection(db, "chats"), {
+                name, type: "group", admin: currentUser.uid, members: [currentUser.uid],
+                createdAt: serverTimestamp(), unreadCounts: {}
+            });
+            openChat(group.id, name);
+            closeSidebar();
+        } catch (e) {
+            alert("Failed to create group. " + (e.code || e.message));
+        }
+    };
 }
+
+
+/* Group links: ?group=<chat id> adds the person who opens it */
+async function acceptGroupInvite() {
+    const url = new URL(location.href);
+    const groupId = url.searchParams.get("group");
+    if (!groupId) return;
+    url.searchParams.delete("group");
+    history.replaceState(null, "", url);
+    try {
+        if (groupId.includes("/")) throw new Error("bad link");
+        await keysReady; // members need a key before others can write to them
+        const ref = doc(db, "chats", groupId);
+        await updateDoc(ref, { members: arrayUnion(currentUser.uid) });
+        const group = await getDoc(ref);
+        openChat(groupId, group.data().name);
+        closeSidebar();
+    } catch (e) {
+        alert("Could not join the group: " + (e.code || e.message));
+    }
+}
+
+const groupLinkButton = document.getElementById("group-link-btn");
+groupLinkButton.onclick = async () => {
+    const link = `${location.origin}${location.pathname}?group=${currentChatId}`;
+    try {
+        if (navigator.share) return await navigator.share({ title: "Secret Lobby", text: `Join my group "${chatHeaderName.textContent}"`, url: link });
+        await navigator.clipboard.writeText(link);
+        alert("Group link copied.");
+    } catch (e) {
+        if (e.name !== "AbortError") prompt("Copy the group link:", link);
+    }
+};
+
+if (new URLSearchParams(location.search).has("group"))
+    document.querySelector(".join-sub").textContent = "Write your name to join the group";
 
 
 function showModal(
