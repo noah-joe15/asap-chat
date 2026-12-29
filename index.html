@@ -65,50 +65,10 @@
             <i class="fa-solid fa-comments"></i>
         </div>
 
-        <h1 class="text-2xl font-bold mb-6 text-white tracking-wide">
-            ASAP Chat
-        </h1>
-
-        <input
-            id="email-input"
-            type="email"
-            placeholder="Email"
-            class="glass-input w-full p-3 rounded-xl mb-3 text-white placeholder-gray-400"
-        >
-
-        <input
-            id="password-input"
-            type="password"
-            placeholder="Password"
-            class="glass-input w-full p-3 rounded-xl mb-3 text-white placeholder-gray-400"
-        >
-
-        <input
-            id="username-input"
-            type="text"
-            placeholder="Display Name"
-            class="glass-input w-full p-3 rounded-xl mb-6 text-white placeholder-gray-400"
-        >
-
-        <div class="flex gap-3">
-
-            <button
-                id="login-btn"
-                class="flex-1 btn-primary p-3 rounded-xl font-semibold"
-            >
-                <i class="fa-solid fa-right-to-bracket mr-2"></i>
-                Login
-            </button>
-
-            <button
-                id="signup-btn"
-                class="flex-1 btn-secondary p-3 rounded-xl font-semibold"
-            >
-                <i class="fa-solid fa-user-plus mr-2"></i>
-                Sign Up
-            </button>
-
-        </div>
+        <h1 class="text-2xl font-bold mb-1 text-white">ASAP Chat</h1>
+        <p class="join-sub">Pick a name and start chatting</p>
+        <input id="username-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Your name" class="glass-input w-full p-3 rounded-xl mb-3 text-white">
+        <button id="join-btn" class="btn-primary w-full p-3 rounded-xl font-semibold">Start chatting <i class="fa-solid fa-arrow-right ml-2"></i></button>
     </div>
 </div>
 
@@ -209,6 +169,8 @@
 
             </div>
 
+            <input id="chat-search" class="chat-search" type="search" placeholder="Search chats">
+
             <div id="chats-list" class="chats-list"></div>
 
         </aside>
@@ -302,6 +264,8 @@
                     class="typing-indicator hidden"
                 ></div>
 
+
+                <div id="emoji-bar" class="emoji-bar"><button type="button">😀</button><button type="button">😂</button><button type="button">😍</button><button type="button">🔥</button><button type="button">👍</button><button type="button">🙏</button><button type="button">🎉</button><button type="button">❤</button></div>
 
                 <div
                     id="voice-controls"
@@ -438,8 +402,7 @@ import {
 
 import {
     getAuth,
-    createUserWithEmailAndPassword,
-    signInWithEmailAndPassword,
+    signInAnonymously,
     signOut,
     onAuthStateChanged
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -467,7 +430,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "2.0.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -533,12 +496,10 @@ const mobileMenuBtn = document.getElementById("mobile-menu-btn");
 const sidebarOverlay = document.getElementById("sidebar-overlay");
 const mobileBackBtn = document.getElementById("mobile-back-btn");
 
-const emailInput = document.getElementById("email-input");
-const passwordInput = document.getElementById("password-input");
 const usernameInput = document.getElementById("username-input");
 
-const loginBtn = document.getElementById("login-btn");
-const signupBtn = document.getElementById("signup-btn");
+const joinBtn = document.getElementById("join-btn");
+let joining = false;
 const logoutBtn = document.getElementById("logout-btn");
 
 const colorPicker = document.getElementById("theme-color-picker");
@@ -751,7 +712,7 @@ window.addEventListener("appReady", () => {
 
         updateMessage.innerHTML =
             `<strong>New Update!</strong>
-             Mobile chat layout fixed.
+             Fresh design and password-free entry.
              <button id="refresh-app-btn"
                      class="update-btn">
                  Refresh Now
@@ -780,152 +741,54 @@ window.addEventListener("appReady", () => {
     }
 
 
-    onAuthStateChanged(
-        auth,
-        user => {
-
-            if (user) {
-
-                currentUser = user;
-
-                loginScreen.classList.add("hidden");
-
-                appScreen.classList.remove("hidden");
-
-                if (!chatsLoaded) {
-
-                    loadChats();
-
-                    chatsLoaded = true;
-
-                }
-
-            } else {
-
-                currentUser = null;
-
-                chatsLoaded = false;
-
-                loginScreen.classList.remove("hidden");
-
-                appScreen.classList.add("hidden");
-
-            }
-
-        }
-    );
+    onAuthStateChanged(auth, async user => {
+        if (joining) return;
+        if (user && (await getDoc(doc(db, "users", user.uid))).exists()) enterApp(user);
+        else showJoin();
+    });
 
 });
 
 
-/* =========================================================
-   SIGN UP
-========================================================= */
+function enterApp(user) {
+    currentUser = user;
+    loginScreen.classList.add("hidden");
+    appScreen.classList.remove("hidden");
+    if (!chatsLoaded) { loadChats(); chatsLoaded = true; }
+}
 
-signupBtn.onclick = async () => {
-
-    const email =
-        emailInput.value.trim();
-
-    const password =
-        passwordInput.value.trim();
-
-    const name =
-        usernameInput.value.trim();
-
-
-    if (!email || !password || !name) {
-
-        alert(
-            "Please fill in all fields."
-        );
-
-        return;
-
-    }
-
-
-    try {
-
-        const userCred =
-            await createUserWithEmailAndPassword(
-                auth,
-                email,
-                password
-            );
-
-
-        await setDoc(
-            doc(
-                db,
-                "users",
-                userCred.user.uid
-            ),
-            {
-                username: name,
-                email: email,
-                createdAt: serverTimestamp()
-            }
-        );
-
-    } catch (e) {
-
-        alert(
-            e.code ===
-            "auth/network-request-failed"
-                ? "Network error. Check connection."
-                : "Sign Up Error: " + e.message
-        );
-
-    }
-
-};
+function showJoin() {
+    currentUser = null;
+    chatsLoaded = false;
+    loginScreen.classList.remove("hidden");
+    appScreen.classList.add("hidden");
+}
 
 
 /* =========================================================
-   LOGIN
+   JOIN (no password)
 ========================================================= */
 
-loginBtn.onclick = async () => {
-
-    const email =
-        emailInput.value.trim();
-
-    const password =
-        passwordInput.value.trim();
-
-
-    if (!email || !password) {
-
-        alert(
-            "Please enter email and password."
-        );
-
-        return;
-
-    }
-
-
+joinBtn.onclick = async () => {
+    const name = usernameInput.value.trim();
+    if (name.length < 2) return alert("Enter a name with at least 2 characters.");
+    joining = true;
+    joinBtn.disabled = true;
     try {
-
-        await signInWithEmailAndPassword(
-            auth,
-            email,
-            password
-        );
-
+        const user = auth.currentUser || (await signInAnonymously(auth)).user;
+        const taken = await getDocs(query(collection(db, "users"), where("username", "==", name)));
+        if (taken.docs.some(d => d.id !== user.uid)) return alert("That name is taken. Try another.");
+        await setDoc(doc(db, "users", user.uid), { username: name, createdAt: serverTimestamp() });
+        enterApp(user);
     } catch (e) {
-
-        alert(
-            e.code ===
-            "auth/network-request-failed"
-                ? "Network error. Check connection."
-                : "Login Error: " + e.message
-        );
-
+        alert("Could not join: " + e.message);
+    } finally {
+        joining = false;
+        joinBtn.disabled = false;
     }
-
 };
+
+usernameInput.addEventListener("keydown", e => { if (e.key === "Enter") joinBtn.click(); });
 
 
 /* =========================================================
@@ -933,6 +796,8 @@ loginBtn.onclick = async () => {
 ========================================================= */
 
 logoutBtn.onclick = async () => {
+
+    if (auth.currentUser?.isAnonymous && !confirm("This account has no password. If you log out you cannot get back into it. Log out?")) return;
 
     await signOut(auth);
 
@@ -969,6 +834,21 @@ messageInput.addEventListener(
 
     }
 );
+
+
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/* Chat search and quick emoji */
+document.getElementById("chat-search").addEventListener("input", e => {
+    const q = e.target.value.toLowerCase();
+    for (const el of chatsList.querySelectorAll(".chat-item"))
+        el.style.display = el.querySelector(".chat-name").textContent.toLowerCase().includes(q) ? "" : "none";
+});
+document.getElementById("emoji-bar").addEventListener("click", e => {
+    if (e.target.tagName !== "BUTTON") return;
+    messageInput.value += e.target.textContent;
+    messageInput.focus();
+});
 
 
 /* =========================================================
@@ -1163,13 +1043,13 @@ function loadChats() {
                             div.innerHTML = `
 
                                 <div class="chat-avatar">
-                                    <i class="fa-solid ${icon}"></i>
+                                    ${esc([...displayName][0] || "?")}
                                 </div>
 
                                 <div class="chat-item-details">
 
                                     <div class="chat-name">
-                                        ${displayName}
+                                        ${esc(displayName)}
                                     </div>
 
                                     <div class="chat-type">
@@ -1567,14 +1447,14 @@ function renderMessage(
             ${
                 !isMe
                     ? `<div class="sender-name">
-                            ${msg.senderName || "User"}
+                            ${esc(msg.senderName || "User")}
                        </div>`
                     : ""
             }
 
             <audio
                 controls
-                src="${msg.audioData}"
+                src="${esc(msg.audioData)}"
                 class="voice-note-player"
             ></audio>
 
@@ -1587,13 +1467,13 @@ function renderMessage(
             ${
                 !isMe
                     ? `<div class="sender-name">
-                            ${msg.senderName || "User"}
+                            ${esc(msg.senderName || "User")}
                        </div>`
                     : ""
             }
 
             <div class="message-text">
-                ${msg.text || ""}
+                ${esc(msg.text)}
             </div>
 
         `;
@@ -2316,7 +2196,7 @@ function showGroupModal() {
                     >
 
                     <div class="flex-1 text-white text-sm">
-                        ${user.username}
+                        ${esc(user.username)}
                     </div>
 
                 `;

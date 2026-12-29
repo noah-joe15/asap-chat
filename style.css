@@ -2067,3 +2067,28 @@ body {
     color: white;
 
 }
+
+/* ===== 2.0 modern theme ===== */
+body{font-family:Inter,system-ui,-apple-system,sans-serif;background:radial-gradient(900px 600px at 10% 0%,color-mix(in srgb,var(--primary-color) 28%,transparent),transparent 60%),radial-gradient(800px 600px at 100% 100%,#4f2bd044,transparent 60%),#090b14!important}
+#login-screen{background:transparent}
+.glass-card{background:#141826e6!important;border:1px solid #ffffff1a;box-shadow:0 30px 80px #0008;backdrop-filter:blur(24px);animation:rise .4s ease}
+.join-sub{color:#9aa3b8;margin-bottom:22px;font-size:14px}
+.glass-header,.glass-sidebar,.chat-header,.input-area{background:#10131fd9!important;backdrop-filter:blur(20px);border-color:#ffffff12!important}
+.btn-primary,.send-btn{background:linear-gradient(135deg,var(--primary-color),color-mix(in srgb,var(--primary-color),#6d4aff 55%))!important;color:#fff;transition:transform .15s,filter .15s}
+.btn-primary:hover,.send-btn:hover{filter:brightness(1.12);transform:translateY(-1px)}
+.glass-input,.message-input,.chat-search{background:#ffffff0d!important;border:1px solid #ffffff17!important;color:#fff;outline:none}
+.glass-input:focus,.message-input:focus,.chat-search:focus{border-color:var(--primary-color)!important;box-shadow:0 0 0 3px color-mix(in srgb,var(--primary-color) 25%,transparent)}
+.message-input{border-radius:999px!important}
+.chat-search{margin:0 12px 8px;padding:10px 14px;border-radius:12px;font-size:16px}
+.chat-item{margin:4px 8px;border-radius:16px!important;transition:background .2s,transform .2s}
+.chat-item:hover{background:#ffffff0d;transform:translateX(3px)}
+.chat-item.active-chat{background:color-mix(in srgb,var(--primary-color) 22%,transparent)!important}
+.chat-avatar{background:linear-gradient(135deg,var(--primary-color),#6d4aff)!important;font-weight:700;text-transform:uppercase;color:#fff}
+.msg-bubble{border-radius:20px!important;box-shadow:0 6px 18px #0003;animation:rise .25s ease;overflow-wrap:anywhere}
+.msg-bubble.sent{background:linear-gradient(135deg,var(--primary-color),color-mix(in srgb,var(--primary-color),#6d4aff 50%))!important;border-bottom-right-radius:6px!important}
+.msg-bubble.received{background:#1d2233!important;border-bottom-left-radius:6px!important}
+.emoji-bar{display:flex;gap:4px;overflow-x:auto;padding:0 4px 6px}
+.emoji-bar button{font-size:20px;padding:2px 8px;border-radius:10px}
+.emoji-bar button:hover{background:#ffffff14}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
