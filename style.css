@@ -111,3 +111,6 @@ button:active{transform:scale(.94)}
 .update-banner p{margin:6px 0 10px;color:#c3c9da;line-height:1.45}
 .update-banner .update-btn{margin:0;color:#53d6ff}
 @media (max-width:420px){.theme-picker-wrapper{display:none}.icon-btn,.mobile-menu-btn{width:32px;height:32px}}
+.msg-bubble.sent{padding-right:44px;min-width:130px}
+.delete-msg-btn{top:2px;right:4px;width:34px;height:34px;opacity:.8;z-index:1}
+#modal:not(.hidden){display:flex}

@@ -438,7 +438,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.3.0";
+const APP_VERSION = "3.4.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -739,7 +739,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Updates now live behind the bell. Also new: profile pictures and a louder notification sound.</p>
+        <p>Deleting your messages is fixed. Tap the bin on a message you sent.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -1545,53 +1545,29 @@ function renderMessage(
    DELETE MESSAGE
 ========================================================= */
 
-messagesContainer.addEventListener(
-    "click",
-    async e => {
-
-        const deleteBtn =
-            e.target.closest(
-                ".delete-msg-btn"
-            );
-
-
-        if (
-            !deleteBtn ||
-            !currentChatId
-        )
-            return;
-
-
-        if (
-            !confirm(
-                "Delete this message?"
-            )
-        )
-            return;
-
-
+// Uses the app's own pop-up: some phone and in-app browsers block confirm()
+messagesContainer.addEventListener("click", e => {
+    const button = e.target.closest(".delete-msg-btn");
+    if (!button || !currentChatId) return;
+    const chatId = currentChatId, messageId = button.dataset.id;
+    modalTitle.textContent = "Delete message?";
+    modalContent.innerHTML = `<p class="text-white/70">It will be removed for everyone in this chat.</p>`;
+    modalSave.textContent = "Delete";
+    modal.classList.remove("hidden");
+    modalSave.onclick = async () => {
+        modal.classList.add("hidden");
         try {
-
-            await deleteDoc(
-                doc(
-                    db,
-                    "chats",
-                    currentChatId,
-                    "messages",
-                    deleteBtn.dataset.id
-                )
-            );
-
-        } catch (e) {
-
-            alert(
-                "Failed to delete message."
-            );
-
+            await deleteDoc(doc(db, "chats", chatId, "messages", messageId));
+        } catch (error) {
+            console.error(error);
+            alert(error.code === "permission-denied"
+                ? "The database rules do not allow deleting this message (permission-denied)."
+                : "Could not delete: " + (error.code || error.message));
+            // Reload the chat so the message goes back to its right place
+            if (currentChatId === chatId) openChat(chatId, chatHeaderName.textContent);
         }
-
-    }
-);
+    };
+});
 
 
 /* =========================================================
@@ -2153,17 +2129,16 @@ function resetVoiceUI() {
    MODALS
 ========================================================= */
 
-newGroupBtn.onclick =
-    () => showGroupModal();
+newGroupBtn.onclick = () => { modalSave.textContent = "Create"; showGroupModal(); };
 
 
 newDmBtn.onclick =
-    () =>
+    () => (modalSave.textContent = "Create",
         showModal(
             "Start 1-on-1",
             "Enter exact Display Name",
             "direct"
-        );
+        ));
 
 
 modalCancel.onclick =
