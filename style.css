@@ -2092,3 +2092,21 @@ body{font-family:Inter,system-ui,-apple-system,sans-serif;background:radial-grad
 .emoji-bar button:hover{background:#ffffff14}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* ===== 2.1 galaxy background and smoothness ===== */
+body{background:#090b14!important;isolation:isolate}
+body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(#05071033,#05071073),url("galaxy.jpg") center/cover no-repeat}
+.blob{display:none}
+#login-screen,.app-screen,.app-body,.chat-main,.messages-container{background:transparent!important}
+.glass-header,.chat-header,.input-area{background:#0c0f1a8c!important}
+.glass-sidebar{background:#0c0f1a80!important}
+@media (max-width:768px){.glass-sidebar{background:#0c0f1ae6!important}}
+.glass-card{background:#111524b3!important}
+.msg-bubble.received{background:#1d2233e6!important}
+.messages-container,.chats-list{scroll-behavior:smooth;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.glass-sidebar{transition:transform .35s cubic-bezier(.22,1,.36,1)!important}
+.sidebar-overlay{transition:opacity .3s ease}
+button{transition:transform .15s,opacity .2s,background-color .2s,filter .2s}
+button:active{transform:scale(.94)}
+#modal:not(.hidden) .glass-card{animation:rise .25s ease}
+.empty-chat-message,.empty-chat-message span{color:#eef0f8!important;text-shadow:0 1px 8px #000}

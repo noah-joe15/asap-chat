@@ -14,7 +14,7 @@ class LoadingManager {
         this.totalImages = 0;
 
         this.imagesToLoad = [
-            "galaxy.png"
+            "galaxy.jpg"
         ];
 
     }

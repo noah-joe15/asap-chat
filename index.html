@@ -430,7 +430,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "2.0.0";
+const APP_VERSION = "2.1.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -712,7 +712,7 @@ window.addEventListener("appReady", () => {
 
         updateMessage.innerHTML =
             `<strong>New Update!</strong>
-             Fresh design and password-free entry.
+             Galaxy background and smoother chats.
              <button id="refresh-app-btn"
                      class="update-btn">
                  Refresh Now
@@ -927,7 +927,7 @@ function loadChats() {
             q,
             async snapshot => {
 
-                chatsList.innerHTML = "";
+                const fragment = document.createDocumentFragment();
 
                 knownUsers = [];
 
@@ -1090,17 +1090,15 @@ function loadChats() {
                             };
 
 
-                            chatsList.appendChild(
-                                div
-                            );
+                            return div;
 
                         }
                     );
 
 
-                await Promise.all(
-                    renderPromises
-                );
+                fragment.append(...await Promise.all(renderPromises));
+                chatsList.replaceChildren(fragment);
+                document.getElementById("chat-search").dispatchEvent(new Event("input"));
 
             },
 
