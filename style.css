@@ -102,3 +102,12 @@ button:active{transform:scale(.94)}
 .photo-pick .chat-avatar{width:72px;height:72px;font-size:22px}
 #my-photo{width:30px;height:30px;font-size:12px}
 @media (max-width:340px){.theme-picker-wrapper{display:none}}
+
+/* Updates panel: slides in from the left, under the bell */
+#update-btn{position:relative}
+.update-dot{position:absolute;top:6px;right:6px;width:9px;height:9px;border-radius:50%;background:#ff4d5e}
+.update-banner{display:block;left:max(10px,env(safe-area-inset-left));top:calc(64px + env(safe-area-inset-top));bottom:auto;width:min(290px,calc(100vw - 20px));padding:14px 16px;transform:translateX(-120%);visibility:hidden;transition:transform .35s cubic-bezier(.22,1,.36,1),visibility .35s}
+.update-banner.show{transform:none;visibility:visible}
+.update-banner p{margin:6px 0 10px;color:#c3c9da;line-height:1.45}
+.update-banner .update-btn{margin:0;color:#53d6ff}
+@media (max-width:420px){.theme-picker-wrapper{display:none}.icon-btn,.mobile-menu-btn{width:32px;height:32px}}

@@ -89,6 +89,8 @@
 
         <div class="header-left">
 
+            <button id="update-btn" class="icon-btn" title="Updates" aria-expanded="false"><i class="fa-solid fa-bell"></i><span id="update-dot" class="update-dot hidden"></span></button>
+
             <!-- Mobile menu -->
             <button
                 id="mobile-menu-btn"
@@ -436,7 +438,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.2.0";
+const APP_VERSION = "3.3.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -733,42 +735,13 @@ window.addEventListener(
 
 window.addEventListener("appReady", () => {
 
-    if (
-        localStorage.getItem("appVersion") !==
-        APP_VERSION
-    ) {
+    // A red dot marks an update that has not been opened yet
+    document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
-        updateBanner.classList.add("show");
-
-        updateMessage.innerHTML =
-            `<strong>New Update!</strong>
-             Profile pictures and a louder notification sound.
-             <button id="refresh-app-btn"
-                     class="update-btn">
-                 Refresh Now
-             </button>`;
-
-        const refreshBtn =
-            document.getElementById(
-                "refresh-app-btn"
-            );
-
-        if (refreshBtn) {
-
-            refreshBtn.onclick = () => {
-
-                localStorage.setItem(
-                    "appVersion",
-                    APP_VERSION
-                );
-
-                window.location.reload();
-
-            };
-
-        }
-
-    }
+    updateMessage.innerHTML = `<strong>What's new</strong>
+        <p>Updates now live behind the bell. Also new: profile pictures and a louder notification sound.</p>
+        <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
+    document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
 
     onAuthStateChanged(auth, async user => {
@@ -932,6 +905,26 @@ photoInput.onchange = async () => {
         alert("Could not use that picture. Try a JPG or PNG.");
     }
 };
+
+/* Updates panel */
+const updateButton = document.getElementById("update-btn");
+function setUpdates(open) {
+    updateBanner.classList.toggle("show", open);
+    updateButton.setAttribute("aria-expanded", open);
+}
+updateButton.onclick = () => {
+    setUpdates(!updateBanner.classList.contains("show"));
+    localStorage.setItem("appVersion", APP_VERSION);
+    document.getElementById("update-dot").classList.add("hidden");
+};
+document.addEventListener("click", e => {
+    if (!e.target.closest("#update-btn, #update-banner")) setUpdates(false);
+});
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !updateBanner.classList.contains("show")) return;
+    e.stopImmediatePropagation(); // close the panel first, not the chat
+    setUpdates(false);
+}, true);
 
 /* Chat search and quick emoji */
 document.getElementById("chat-search").addEventListener("input", e => {
