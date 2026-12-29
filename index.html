@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
-    <title>ASAP Chat</title>
+    <title>Secret Lobby</title>
 
     <!-- Font Awesome -->
     <link
@@ -65,7 +65,7 @@
             <i class="fa-solid fa-comments"></i>
         </div>
 
-        <h1 class="text-2xl font-bold mb-1 text-white">ASAP Chat</h1>
+        <h1 class="text-2xl font-bold mb-1 text-white">Secret Lobby</h1>
         <p class="join-sub">Pick a name and start chatting</p>
         <input id="username-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Your name" class="glass-input w-full p-3 rounded-xl mb-3 text-white">
         <button id="join-btn" class="btn-primary w-full p-3 rounded-xl font-semibold">Start chatting <i class="fa-solid fa-arrow-right ml-2"></i></button>
@@ -98,7 +98,7 @@
 
             <h1>
                 <i class="fa-solid fa-bolt"></i>
-                <span>ASAP Chat</span>
+                <span>Secret Lobby</span>
             </h1>
 
         </div>
@@ -117,6 +117,8 @@
                 >
 
             </div>
+
+            <button id="invite-btn" class="icon-btn" title="Invite with a link"><i class="fa-solid fa-link"></i></button>
 
             <button
                 id="new-group-btn"
@@ -242,7 +244,7 @@
                     </div>
 
                     <span>
-                        Use the + button to find someone by their exact username
+                        Tap the link button to invite a friend
                     </span>
 
                 </div>
@@ -430,7 +432,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "3.0.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -712,7 +714,7 @@ window.addEventListener("appReady", () => {
 
         updateMessage.innerHTML =
             `<strong>New Update!</strong>
-             Galaxy background and smoother chats.
+             Secret Lobby: invite links and better mobile layout.
              <button id="refresh-app-btn"
                      class="update-btn">
                  Refresh Now
@@ -755,7 +757,39 @@ function enterApp(user) {
     loginScreen.classList.add("hidden");
     appScreen.classList.remove("hidden");
     if (!chatsLoaded) { loadChats(); chatsLoaded = true; }
+    acceptInvite();
 }
+
+/* Invite links: ?invite=<inviter id> opens a direct chat with that person */
+async function acceptInvite() {
+    const url = new URL(location.href);
+    const hostId = url.searchParams.get("invite");
+    if (!hostId) return;
+    url.searchParams.delete("invite");
+    history.replaceState(null, "", url);
+    if (hostId === currentUser.uid) return;
+    try {
+        const host = hostId.includes("/") ? null : await getDoc(doc(db, "users", hostId));
+        if (!host?.exists()) return alert("This invite link is no longer valid.");
+        const chatId = [currentUser.uid, hostId].sort().join("_");
+        await setDoc(doc(db, "chats", chatId), { type: "direct", members: [currentUser.uid, hostId] }, { merge: true });
+        openChat(chatId, host.data().username);
+        closeSidebar();
+    } catch (e) {
+        alert("Could not open the invite: " + e.message);
+    }
+}
+
+document.getElementById("invite-btn").onclick = async () => {
+    const link = `${location.origin}${location.pathname}?invite=${currentUser.uid}`;
+    try {
+        if (navigator.share) return await navigator.share({ title: "Secret Lobby", text: "Chat with me on Secret Lobby", url: link });
+        await navigator.clipboard.writeText(link);
+        alert("Invite link copied. Send it to your friend.");
+    } catch (e) {
+        if (e.name !== "AbortError") prompt("Copy your invite link:", link);
+    }
+};
 
 function showJoin() {
     currentUser = null;

@@ -1,5 +1,5 @@
 // =========================================================
-// ASAP CHAT - LOADING MANAGER
+// SECRET LOBBY - LOADING MANAGER
 // =========================================================
 
 class LoadingManager {
@@ -110,7 +110,7 @@ class LoadingManager {
 
 
         this.loadingText.textContent =
-            "Loading ASAP Chat...";
+            "Loading Secret Lobby...";
 
 
         this.loadingText.style.cssText = `
