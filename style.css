@@ -93,3 +93,6 @@ button:active{transform:scale(.94)}
   .icon-btn,.mobile-menu-btn,.theme-picker-wrapper{width:36px;height:36px}
 }
 @media (max-width:340px){.header-left h1{font-size:13px}.icon-btn,.mobile-menu-btn,.theme-picker-wrapper{width:32px;height:32px}}
+.tick{margin-left:4px;font-size:11px}
+.tick.read{color:#53d6ff;opacity:1}
+.typing-indicator{color:#8fd8ff}

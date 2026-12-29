@@ -432,7 +432,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.0.0";
+const APP_VERSION = "3.1.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -714,7 +714,7 @@ window.addEventListener("appReady", () => {
 
         updateMessage.innerHTML =
             `<strong>New Update!</strong>
-             Secret Lobby: invite links and better mobile layout.
+             Read receipts, typing notice, Esc and swipe to leave a chat.
              <button id="refresh-app-btn"
                      class="update-btn">
                  Refresh Now
@@ -1150,6 +1150,74 @@ function loadChats() {
 
 
 /* =========================================================
+   READ RECEIPTS AND LEAVING A CHAT
+========================================================= */
+
+let chatData = null;
+let typingTimer = null;
+
+function markRead() {
+    if (!currentChatId || document.visibilityState !== "visible") return;
+    updateDoc(doc(db, "chats", currentChatId), {
+        [`unreadCounts.${currentUser.uid}`]: 0,
+        [`lastRead.${currentUser.uid}`]: serverTimestamp()
+    }).catch(e => console.warn("Read update failed:", e));
+}
+document.addEventListener("visibilitychange", markRead);
+
+// One tick: sent. Two blue ticks: read by everyone else. Clock: still sending.
+function paintTicks() {
+    const others = chatData?.members.filter(uid => uid !== currentUser.uid) || [];
+    for (const bubble of messagesContainer.querySelectorAll(".msg-bubble.sent")) {
+        const tick = bubble.querySelector(".tick");
+        const ts = Number(bubble.dataset.ts);
+        const read = ts && others.length && others.every(uid => chatData.lastRead?.[uid]?.toMillis() >= ts);
+        tick.className = `tick fa-solid ${!ts ? "fa-clock" : read ? "fa-check-double read" : "fa-check"}`;
+        tick.title = !ts ? "Sending" : read ? "Read" : "Sent";
+    }
+}
+
+function closeChat() {
+    if (!currentChatId) return;
+    if (mediaRecorder?.state === "recording") cancelRecBtn.click();
+    updateDoc(doc(db, "chats", currentChatId), { [`typing.${currentUser.uid}`]: null }).catch(() => {});
+    unsubscribeMessages?.();
+    unsubscribeTyping?.();
+    currentChatId = chatData = null;
+    messageInput.value = "";
+    messageInput.blur();
+    chatHeader.classList.add("hidden");
+    inputArea.classList.remove("input-visible");
+    typingIndicator.classList.add("hidden");
+    emptyChatMsg.classList.remove("hidden");
+    messagesContainer.replaceChildren(emptyChatMsg);
+    chatsList.querySelector(".active-chat")?.classList.remove("active-chat");
+    if (window.innerWidth <= 768) openSidebar();
+}
+
+document.addEventListener("keydown", e => {
+    if (e.key !== "Escape") return;
+    if (!modal.classList.contains("hidden")) modal.classList.add("hidden");
+    else closeChat();
+});
+
+// Phone: swipe from left to right to leave the chat
+let swipeStart = null;
+const chatMain = document.querySelector(".chat-main");
+chatMain.addEventListener("touchstart", e => {
+    const skip = e.touches.length > 1 || e.target.closest("input, audio, .emoji-bar");
+    swipeStart = skip ? null : [e.touches[0].clientX, e.touches[0].clientY];
+}, { passive: true });
+chatMain.addEventListener("touchend", e => {
+    if (!swipeStart) return;
+    const dx = e.changedTouches[0].clientX - swipeStart[0];
+    const dy = e.changedTouches[0].clientY - swipeStart[1];
+    swipeStart = null;
+    if (dx > 80 && Math.abs(dy) < dx / 2) closeChat();
+});
+
+
+/* =========================================================
    OPEN CHAT
 ========================================================= */
 
@@ -1181,32 +1249,11 @@ async function openChat(
     );
 
 
-    const chatRef =
-        doc(
-            db,
-            "chats",
-            chatId
-        );
-
-
-    try {
-
-        await updateDoc(
-            chatRef,
-            {
-                [`unreadCounts.${currentUser.uid}`]:
-                    0
-            }
-        );
-
-    } catch (e) {
-
-        console.warn(
-            "Unread update failed:",
-            e
-        );
-
-    }
+    const chatRef = doc(db, "chats", chatId);
+    chatData = null;
+    typingIndicator.classList.add("hidden");
+    clearTimeout(typingTimer);
+    markRead();
 
 
     if (unsubscribeMessages)
@@ -1244,57 +1291,19 @@ async function openChat(
             { includeMetadataChanges: true },
             snapshot => {
 
-                if (initialLoad) {
-
-                    snapshot.forEach(
-                        docSnap =>
-                            renderMessage(
-                                docSnap
-                            )
-                    );
-
-                    initialLoad = false;
-
-                } else {
-
-                    snapshot.docChanges()
-                        .forEach(change => {
-
-                            if (
-                                change.type ===
-                                "added"
-                            ) {
-
-                                renderMessage(
-                                    change.doc
-                                );
-
-
-                                const msg =
-                                    change.doc.data();
-
-
-                                if (
-                                    msg.senderId !==
-                                    currentUser.uid
-                                ) {
-
-                                    notificationSound
-                                        .currentTime = 0;
-
-                                    notificationSound
-                                        .play()
-                                        .catch(
-                                            () => {}
-                                        );
-
-                                }
-
-                            }
-
-                        });
-
-                }
+                snapshot.docChanges({ includeMetadataChanges: true }).forEach(change => {
+                    const old = messagesContainer.querySelector(`[data-msg="${change.doc.id}"]`);
+                    if (change.type === "removed") return old?.remove();
+                    if (old) { old.dataset.ts = change.doc.data().timestamp?.toMillis() || ""; return; }
+                    renderMessage(change.doc);
+                    if (!initialLoad && change.doc.data().senderId !== currentUser.uid) {
+                        notificationSound.currentTime = 0;
+                        notificationSound.play().catch(() => {});
+                        markRead();
+                    }
+                });
+                initialLoad = false;
+                paintTicks();
 
 
                 requestAnimationFrame(
@@ -1310,99 +1319,28 @@ async function openChat(
         );
 
 
-    unsubscribeTyping =
-        onSnapshot(
-            chatRef,
-            docSnap => {
-
-                if (!docSnap.exists())
-                    return;
-
-
-                const data =
-                    docSnap.data();
-
-
-                const typingData =
-                    data.typing || {};
-
-
-                const otherUserIds =
-                    data.members.filter(
-                        uid =>
-                            uid !==
-                            currentUser.uid
-                    );
-
-
-                const typingUsers = [];
-
-
-                otherUserIds.forEach(
-                    uid => {
-
-                        if (
-                            typingData[uid] &&
-                            typingData[uid].seconds
-                        ) {
-
-                            const lastTyped =
-                                typingData[uid].seconds *
-                                1000;
-
-
-                            if (
-                                Date.now() -
-                                lastTyped <
-                                3000
-                            ) {
-
-                                const user =
-                                    knownUsers.find(
-                                        u =>
-                                            u.id ===
-                                            uid
-                                    );
-
-
-                                if (user)
-                                    typingUsers.push(
-                                        user.username
-                                    );
-
-                            }
-
-                        }
-
-                    }
-                );
-
-
-                if (
-                    typingUsers.length
-                ) {
-
-                    typingIndicator.textContent =
-                        `${typingUsers.join(", ")} ${
-                            typingUsers.length === 1
-                                ? "is"
-                                : "are"
-                        } typing...`;
-
-                    typingIndicator.classList.remove(
-                        "hidden"
-                    );
-
-                } else {
-
-                    typingIndicator.classList.add(
-                        "hidden"
-                    );
-
-                }
-
-            }
-        );
+    let seenTyping = null;
+    unsubscribeTyping = onSnapshot(chatRef, docSnap => {
+        if (!docSnap.exists()) return;
+        chatData = docSnap.data();
+        paintTicks();
+        const others = chatData.members.filter(uid => uid !== currentUser.uid);
+        const stamps = Object.fromEntries(others.map(uid => [uid, chatData.typing?.[uid]?.seconds || 0]));
+        // Compare with the last value seen, so a wrong phone clock does not matter
+        const active = seenTyping ? others.filter(uid => stamps[uid] && stamps[uid] !== seenTyping[uid]) : [];
+        const stopped = others.every(uid => !stamps[uid]);
+        seenTyping = stamps;
+        if (stopped) typingIndicator.classList.add("hidden");
+        if (!active.length) return;
+        // In a one-to-one chat the header already holds the name (the chat list may be reloading)
+        const names = chatData.type === "direct"
+            ? [chatHeaderName.textContent]
+            : active.map(uid => knownUsers.find(u => u.id === uid)?.username || "Someone");
+        typingIndicator.textContent = `${names.join(", ")} ${names.length > 1 ? "are" : "is"} typing...`;
+        typingIndicator.classList.remove("hidden");
+        clearTimeout(typingTimer);
+        typingTimer = setTimeout(() => typingIndicator.classList.add("hidden"), 4000);
+    });
 
 
     /* Focus input only after user explicitly opened chat */
@@ -1513,6 +1451,9 @@ function renderMessage(
     }
 
 
+    bubble.dataset.msg = docSnap.id;
+    bubble.dataset.ts = msg.timestamp?.toMillis() || "";
+
     bubble.innerHTML = `
 
         ${deleteBtn}
@@ -1520,7 +1461,7 @@ function renderMessage(
         ${contentHtml}
 
         <span class="msg-time">
-            ${getSmartTime(msg.timestamp)}
+            ${getSmartTime(msg.timestamp)}${isMe ? ' <i class="tick"></i>' : ""}
         </span>
 
     `;
@@ -1597,8 +1538,12 @@ messageInput.addEventListener(
     "input",
     () => {
 
-        const now =
-            Date.now();
+        const now = Date.now();
+        if (!messageInput.value && currentChatId) {
+            lastTypingUpdate = 0;
+            updateDoc(doc(db, "chats", currentChatId), { [`typing.${currentUser.uid}`]: null }).catch(() => {});
+            return;
+        }
 
 
         if (
