@@ -228,3 +228,37 @@ i[class*=fa-]{font-style:normal}
 @media (prefers-reduced-motion:reduce){.comet{display:none}}
 .ico{display:inline-block;flex:none}
 .solar{position:fixed;inset:0;z-index:-1;pointer-events:none}
+
+/* ===== sign-in screen ===== */
+#login-screen{display:flex;padding:16px}
+#login-screen.hidden{display:none}
+.join-card{width:min(330px,100%);margin:auto;padding:18px;border-radius:18px;display:flex;flex-direction:column;gap:12px}
+.join-intro,.join-help{display:contents}
+.join-brand{display:flex;align-items:center;gap:12px;order:1}
+.join-brand>i{font-size:28px;color:var(--primary-color)}
+.join-brand h1{font-size:20px;line-height:1.2}
+.join-card .join-sub{margin:0;font-size:13px}
+.join-form{order:2;display:flex;flex-direction:column;gap:8px}
+.join-card .photo-pick{flex-direction:row;justify-content:flex-start;margin:0;gap:10px}
+.join-card .photo-pick .chat-avatar{width:40px;height:40px;font-size:15px}
+.join-card .glass-input{width:100%;height:42px;padding:0 12px;border-radius:10px}
+.join-card .glass-input::placeholder{font-size:14px}
+.join-card .btn-primary{height:42px;border-radius:10px;font-weight:600;font-size:15px}
+.join-help b,.join-help ol{order:3}
+.join-help b{display:block;font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#8fe3c0;border-top:1px solid var(--line);padding-top:10px}
+.join-help ol{margin:-6px 0 0;padding-left:18px;list-style:decimal;font-size:12.5px;line-height:1.5;color:#c3c9da}
+.join-help em{font-style:normal;font-weight:700}
+
+@media (min-width:800px) and (min-height:480px){
+  .join-card{width:min(760px,100%);flex-direction:row;padding:0;gap:0;overflow:hidden}
+  .join-intro,.join-help{display:block}
+  .join-intro{flex:1.1;padding:36px;background:linear-gradient(150deg,#00a88426,#6d4aff1f);border-right:1px solid var(--line)}
+  .join-brand h1{font-size:28px}
+  .join-brand>i{font-size:40px}
+  .join-help{margin-top:30px}
+  .join-help b{border:0;padding:0 0 10px}
+  .join-help ol{margin:0;font-size:14px;line-height:1.6}
+  .join-help li{margin-bottom:8px}
+  .join-form{flex:1;justify-content:center;padding:36px;gap:12px}
+  .join-card .glass-input,.join-card .btn-primary{height:46px}
+}
