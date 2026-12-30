@@ -45,6 +45,10 @@ service cloud.firestore {
         }
         allow create: if isMember() && request.resource.data.senderId == request.auth.uid && notBlocked();
         allow delete: if isMember() && resource.data.senderId == request.auth.uid;
+        // reactions: a member may change only their own, and nothing else in the message
+        allow update: if isMember()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
+          && request.resource.data.get('reactions', {}).diff(resource.data.get('reactions', {})).affectedKeys().hasOnly([request.auth.uid]);
       }
     }
   }

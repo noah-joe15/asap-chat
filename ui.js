@@ -47,6 +47,23 @@ function decorate() {
 }
 watch();
 
+/* ---------- reactions ---------- */
+const react = (bubble, emoji) => bubble.dispatchEvent(new CustomEvent("react", { bubbles: true, detail: { id: bubble.dataset.msg, emoji } }));
+export function paintReactions(bubble, reactions, me) {
+    bubble.querySelector(".reactions")?.remove();
+    const counts = new Map();
+    for (const emoji of Object.values(reactions || {}))
+        if (typeof emoji === "string" && emoji.length <= 4) counts.set(emoji, (counts.get(emoji) || 0) + 1);
+    if (!counts.size) return;
+    const bar = make("div", "reactions");
+    bar.append(...[...counts].map(([emoji, n]) => {
+        const chip = make("button", reactions[me] === emoji ? "mine" : "", n > 1 ? `${emoji} ${n}` : emoji);
+        chip.onclick = e => { e.stopPropagation(); react(bubble, emoji); };
+        return chip;
+    }));
+    bubble.append(bar);
+}
+
 /* ---------- message menu: long press, right click, or the arrow on a computer ---------- */
 const menu = make("div", "msg-menu hidden");
 document.body.append(menu);
@@ -62,7 +79,13 @@ function openMenu(bubble, x, y) {
     }));
     const remove = bubble.querySelector(".delete-msg-btn");
     if (remove) items.push(item("trash-can", "Delete", () => remove.click()));
-    menu.replaceChildren(...items);
+    const picker = make("div", "react-row");
+    picker.append(...["👍", "❤️", "😂", "😮", "😢", "🙏"].map(emoji => {
+        const b = make("button", "", emoji);
+        b.onclick = e => { e.stopPropagation(); closeMenu(); react(bubble, emoji); };
+        return b;
+    }));
+    menu.replaceChildren(picker, ...items);
     menu.classList.remove("hidden");
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
     menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;

@@ -420,7 +420,7 @@
 import { pack, unpack, showText, setupComposer } from "./extras.js";
 import "./icons.js";
 import "./stability.js";
-import { openFontStudio, solarOn, toggleSolar } from "./ui.js";
+import { paintReactions, openFontStudio, solarOn, toggleSolar } from "./ui.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
 
 import {
@@ -462,7 +462,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.7.0";
+const APP_VERSION = "4.8.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -764,7 +764,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Block people, and group admins can remove members and reset the invite link.</p>
+        <p>React to messages: hold a message and pick a reaction.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -1046,6 +1046,17 @@ messagesContainer.addEventListener("click", e => {
     if (!bubble) return;
     const name = bubble.dataset.sender === "You" ? myName || "Me" : bubble.dataset.sender;
     composer.setReply({ id: bubble.dataset.msg, name, text: bubble.dataset.quote });
+});
+
+// React to a message; choosing the same emoji again takes it back
+messagesContainer.addEventListener("react", async e => {
+    const { id, emoji } = e.detail;
+    const mine = [...messagesContainer.querySelectorAll(`[data-msg="${id}"] .reactions .mine`)].some(chip => chip.textContent.startsWith(emoji));
+    try {
+        await updateDoc(doc(db, "chats", currentChatId, "messages", id), { [`reactions.${currentUser.uid}`]: mine ? null : emoji });
+    } catch (error) {
+        alert(error.code === "permission-denied" ? "Reactions need the latest rules published in Firebase." : "Could not react: " + (error.code || error.message));
+    }
 });
 
 // Block list and group moderation
@@ -1614,7 +1625,11 @@ async function openChat(
                 snapshot.docChanges({ includeMetadataChanges: true }).forEach(change => {
                     const old = messagesContainer.querySelector(`[data-msg="${change.doc.id}"]`);
                     if (change.type === "removed") return old?.remove();
-                    if (old) { old.dataset.ts = change.doc.data().timestamp?.toMillis() || ""; return; }
+                    if (old) {
+                        old.dataset.ts = change.doc.data().timestamp?.toMillis() || "";
+                        if (old.classList.contains("msg-bubble")) paintReactions(old, change.doc.data().reactions, currentUser.uid);
+                        return;
+                    }
                     renderMessage(change.doc);
                     if (!initialLoad && change.doc.data().senderId !== currentUser.uid) {
                         ding();
@@ -1816,6 +1831,7 @@ function renderMessage(
     bubble.hidden = myBlocked.has(msg.senderId);
     bubble.dataset.sender = isMe ? "You" : msg.senderName || "User";
     bubble.dataset.quote = msg.type === "voice" ? "Voice note" : (msg.text || "").slice(0, 120);
+    paintReactions(bubble, msg.reactions, currentUser.uid);
     messagesContainer.appendChild(bubble);
     if (msg.enc) reveal(bubble, msg);
 
