@@ -19,14 +19,45 @@ function store(mode, run) {
     });
 }
 
-export async function loadKeys(uid) {
-    let keys = await store("readonly", s => s.get(uid));
-    if (!keys) {
-        const pair = await crypto.subtle.generateKey(curve, false, ["deriveKey"]);
-        keys = { privateKey: pair.privateKey, publicKey: JSON.stringify(await crypto.subtle.exportKey("jwk", pair.publicKey)) };
-        await store("readwrite", s => s.put(keys, uid));
+const load = uid => store("readonly", s => s.get(uid));
+const save = (uid, keys) => store("readwrite", s => s.put(keys, uid));
+
+async function makePair(extractable) {
+    const pair = await crypto.subtle.generateKey(curve, extractable, ["deriveKey"]);
+    return { pair, publicKey: JSON.stringify(await crypto.subtle.exportKey("jwk", pair.publicKey)) };
+}
+
+async function codeKey(code, salt) {
+    const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: 310000 }, base,
+        { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+const importPrivate = jwk => crypto.subtle.importKey("jwk", jwk, curve, false, ["deriveKey"]);
+
+// Gives every device of one account the same key pair. The private key is backed up only in
+// encrypted form, locked with the login code. Keys this device used before are kept for old messages.
+export async function syncKeys(uid, code, backup) {
+    let keys = await load(uid);
+    const older = () => keys ? [keys.privateKey, ...(keys.old || [])] : [];
+    let newBackup = null;
+    if (backup && code && keys?.publicKey !== backup.publicKey) {
+        const jwk = JSON.parse(new TextDecoder().decode(await unseal(await codeKey(code, unb64(backup.salt)), backup)));
+        keys = { privateKey: await importPrivate(jwk), publicKey: backup.publicKey, old: older() };
+        await save(uid, keys);
+    } else if (!backup && code) {
+        const { pair, publicKey } = await makePair(true);
+        const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        newBackup = { publicKey, salt: b64(salt), ...(await seal(await codeKey(code, salt), new TextEncoder().encode(JSON.stringify(jwk)))) };
+        keys = { privateKey: await importPrivate(jwk), publicKey, old: older() };
+        await save(uid, keys);
+    } else if (!keys) {
+        const { pair, publicKey } = await makePair(false);
+        keys = { privateKey: pair.privateKey, publicKey };
+        await save(uid, keys);
     }
-    return keys;
+    return { keys, newBackup };
 }
 
 async function sharedKey(privateKey, publicJwk) {
@@ -53,7 +84,13 @@ export async function encrypt(mine, recipients, text) {
 }
 
 export async function decrypt(mine, uid, message) {
-    const raw = await unseal(await sharedKey(mine.privateKey, message.from), message.keys[uid]);
-    const messageKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
-    return new TextDecoder().decode(await unseal(messageKey, message));
+    let failure;
+    for (const privateKey of [mine.privateKey, ...(mine.old || [])]) {
+        try {
+            const raw = await unseal(await sharedKey(privateKey, message.from), message.keys[uid]);
+            const messageKey = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+            return new TextDecoder().decode(await unseal(messageKey, message));
+        } catch (e) { failure = e; }
+    }
+    throw failure;
 }
