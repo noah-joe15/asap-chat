@@ -21,10 +21,6 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
     <!-- Font Awesome -->
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
-    >
 
     <!-- Tailwind -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -126,6 +122,8 @@
             </div>
 
             <button id="profile-btn" class="icon-btn" title="Change profile picture"><span id="my-photo" class="chat-avatar"><i class="fa-solid fa-camera"></i></span></button>
+
+            <button id="fonts-top" class="icon-btn" title="Fonts and style" type="button"><i class="fa-solid fa-font"></i></button>
 
             <button id="invite-btn" class="icon-btn" title="Invite with a link"><i class="fa-solid fa-link"></i></button>
 
@@ -279,7 +277,7 @@
                 ></div>
 
 
-                <div id="emoji-bar" class="emoji-bar"><button type="button">😀</button><button type="button">😂</button><button type="button">😍</button><button type="button">🔥</button><button type="button">👍</button><button type="button">🙏</button><button type="button">🎉</button><button type="button">❤</button></div>
+                
 
                 <div
                     id="voice-controls"
@@ -322,6 +320,7 @@
 
                     <!-- MESSAGE INPUT -->
 
+                    <button id="emoji-btn" class="mic-btn" title="Emojis" type="button"><i class="fa-solid fa-face-smile"></i></button>
                     <textarea id="message-input" rows="1" autocomplete="off" placeholder="Type a message..." class="message-input"></textarea>
 
 
@@ -404,6 +403,7 @@
 <script type="module">
 
 import { pack, unpack, showText, setupComposer } from "./extras.js";
+import "./icons.js";
 import { openFontStudio } from "./ui.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
 
@@ -445,7 +445,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.0.0";
+const APP_VERSION = "4.1.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -747,7 +747,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>New chat bubbles (hold a message for options), a built-in keyboard, and 100+ fonts below.</p>
+        <p>Better keyboard with emojis, a font button on top, and clean icons.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("code-btn").onclick = () => showCode();
@@ -894,7 +894,7 @@ async function reveal(bubble, msg) {
         }
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     } catch (e) {
-        box.textContent = "🔒 This message can't be read on this device.";
+        box.textContent = "This message can't be read on this device.";
     }
 }
 
@@ -1082,17 +1082,12 @@ document.addEventListener("keydown", e => {
     setUpdates(false);
 }, true);
 
-/* Chat search and quick emoji */
+/* Chat search */
+document.getElementById("fonts-top").onclick = () => openFontStudio();
 document.getElementById("chat-search").addEventListener("input", e => {
     const q = e.target.value.toLowerCase();
     for (const el of chatsList.querySelectorAll(".chat-item"))
         el.style.display = el.querySelector(".chat-name").textContent.toLowerCase().includes(q) ? "" : "none";
-});
-document.getElementById("emoji-bar").addEventListener("click", e => {
-    if (e.target.tagName !== "BUTTON") return;
-    messageInput.value += e.target.textContent;
-    messageInput.focus();
-    composer.grow();
 });
 
 
@@ -1701,7 +1696,7 @@ function renderMessage(
     bubble.dataset.msg = docSnap.id;
     bubble.dataset.ts = msg.timestamp?.toMillis() || "";
 
-    if (msg.enc) contentHtml = `${isMe ? "" : `<div class="sender-name">${esc(msg.senderName || "User")}</div>`}<div class="secret message-text">🔒 Decrypting...</div>`;
+    if (msg.enc) contentHtml = `${isMe ? "" : `<div class="sender-name">${esc(msg.senderName || "User")}</div>`}<div class="secret message-text"><i class="fa-solid fa-lock"></i> Decrypting...</div>`;
 
     bubble.innerHTML = `
 
@@ -1718,7 +1713,7 @@ function renderMessage(
 
 
     bubble.dataset.sender = isMe ? "You" : msg.senderName || "User";
-    bubble.dataset.quote = msg.type === "voice" ? "🎤 Voice note" : (msg.text || "").slice(0, 120);
+    bubble.dataset.quote = msg.type === "voice" ? "Voice note" : (msg.text || "").slice(0, 120);
     messagesContainer.appendChild(bubble);
     if (msg.enc) reveal(bubble, msg);
 

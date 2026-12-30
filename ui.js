@@ -1,3 +1,4 @@
+import { icon } from "./icons.js";
 // WhatsApp-style messages, the in-app keyboard and the font studio. No Firebase code here.
 const $ = id => document.getElementById(id);
 const make = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; if (tag === "button") n.type = "button"; return n; };
@@ -37,7 +38,7 @@ function decorate() {
         if (name) name.style.color = colors[[...sender].reduce((a, c) => a + c.codePointAt(0), 0) % colors.length];
         const time = node.querySelector(".msg-time");
         const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        const prefix = time.textContent.includes("Not encrypted") ? "🔓 " : "";
+        const prefix = time.textContent.includes("Not encrypted") ? "unlocked " : "";
         if (time.firstChild?.nodeType === 3 && time.firstChild.textContent !== prefix + clock + " ") time.firstChild.textContent = prefix + clock + " ";
         const text = node.querySelector(".message-text");
         node.classList.toggle("big-emoji", !!text && !text.querySelector(".quote") && /^(\p{Extended_Pictographic}|\uFE0F|\u200D|\s){1,12}$/u.test(text.textContent.trim()));
@@ -51,16 +52,16 @@ const menu = make("div", "msg-menu hidden");
 document.body.append(menu);
 const closeMenu = () => menu.classList.add("hidden");
 function openMenu(bubble, x, y) {
-    const item = (label, run) => { const b = make("button", "", label); b.onclick = e => { e.stopPropagation(); closeMenu(); run(); }; return b; };
-    const items = [item("↩  Reply", () => bubble.querySelector(".reply-btn").click())];
+    const item = (name, label, run) => { const b = make("button", ""); b.innerHTML = `${icon(name)} ${label}`; b.onclick = e => { e.stopPropagation(); closeMenu(); run(); }; return b; };
+    const items = [item("reply", "Reply", () => bubble.querySelector(".reply-btn").click())];
     const text = bubble.querySelector(".message-text");
-    if (text && !text.querySelector("audio")) items.push(item("⧉  Copy", () => {
+    if (text && !text.querySelector("audio")) items.push(item("copy", "Copy", () => {
         const copy = text.cloneNode(true);
         copy.querySelector(".quote")?.remove();
         navigator.clipboard.writeText(copy.textContent.trim()).catch(() => {});
     }));
     const remove = bubble.querySelector(".delete-msg-btn");
-    if (remove) items.push(item("🗑  Delete", () => remove.click()));
+    if (remove) items.push(item("trash-can", "Delete", () => remove.click()));
     menu.replaceChildren(...items);
     menu.classList.remove("hidden");
     menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
@@ -82,7 +83,8 @@ box.addEventListener("contextmenu", e => {
 box.addEventListener("mouseover", e => {
     const bubble = e.target.closest(".msg-bubble");
     if (!bubble || bubble.querySelector(".more-btn") || !matchMedia("(hover: hover)").matches) return;
-    const more = make("button", "more-btn", "⌄");
+    const more = make("button", "more-btn");
+    more.innerHTML = icon("chevron-down");
     more.onclick = ev => { ev.stopPropagation(); openMenu(bubble, ev.clientX, ev.clientY); };
     bubble.append(more);
 });
@@ -96,36 +98,63 @@ const kb = make("div", "cyber-kb hidden");
 document.body.append(kb);
 const typable = n => n?.matches?.("textarea, input:not([type]), input[type=text], input[type=search]");
 const letters = ["qwertyuiop", "asdfghjkl", "⇧zxcvbnm⌫"], signs = ["1234567890", "@#$_&-+()/", "*\"':;!?=%⌫"];
+const emojis = [..."😀😃😄😁😆😅😂🤣🥲😊😇🙂🙃😉😌😍🥰😘😗😙😚😋😛😝😜🤪🤨🧐🤓😎🥳😏😒😞😔😟😕🙁😣😖😫😩🥺😢😭😤😠😡🤬🤯😳🥵🥶😱😨😰😥😓🤗🤔🤭🤫🤥😶😐😑😬🙄😯😴🤤😪🤐🥴🤢🤮🤧😷🤒🤕🤑🤠😈👿👹💀👻👽🤖💩👍👎👌✌🤞🤟🤘🤙👈👉👆👇✋🤚🖐🖖👋💪🙏👏🙌👐🤝✍💅👀🧠💋❤🧡💛💚💙💜🖤🤍💔💕💞💓💗💖💘💝💯💢💥💫💦🔥✨⭐🌟🎉🎊🎂🎁🏆⚽🏀🎮🎧🎵🎶📱💻📷💡💰💸🚗✈🚀🏠🌍🌞🌙⛅🌧⚡❄🌈🌹🌸🌴🍀🍎🍌🍉🍓🥑🍔🍟🍕🌭🍿🍩🍪🍫🍺🍻🥂☕🍵"];
+let emojiPage = false;
+const faces = { "⇧": "arrow-up", "⌫": "delete-left", "⏎": "turn-down", "▼": "chevron-down", "globe": "globe", emoji: "face-smile", abc2: "keyboard" };
+function key(k, label = k) {
+    const b = make("button", "kb-key");
+    if (faces[k]) b.innerHTML = icon(faces[k]); else b.textContent = label;
+    b.dataset.k = k;
+    return b;
+}
+function row(keys) { const r = make("div", "kb-row"); r.append(...keys); return r; }
 function draw() {
+    if (emojiPage) {
+        const grid = make("div", "emoji-grid");
+        grid.append(...emojis.map(x => key(x)));
+        const bottom = [key("abc2"), key("space"), key("⌫"), key("▼")];
+        bottom[1].classList.add("wide");
+        return kb.replaceChildren(grid, row(bottom));
+    }
     const rows = (symbols ? signs : letters).map(r => [...r]);
-    rows.push([symbols ? "abc" : "123", "🌐", ",", "space", ".", "⏎", "▼"]);
-    kb.replaceChildren(...rows.map(keys => {
-        const row = make("div", "kb-row");
-        row.append(...keys.map(k => {
-            const b = make("button", "kb-key", k.length === 1 && shift ? k.toUpperCase() : k);
-            b.dataset.k = k;
-            if (k === "space") b.classList.add("wide");
-            if (k === "⇧" && shift) b.classList.add("on");
-            return b;
-        }));
-        return row;
-    }));
+    rows.push([symbols ? "abc" : "123", "emoji", "globe", "space", ".", "⏎", "▼"]);
+    kb.replaceChildren(...rows.map(keys => row(keys.map(k => {
+        const b = key(k, k.length === 1 && shift ? k.toUpperCase() : k);
+        if (k === "space") b.classList.add("wide");
+        if (k === "⇧" && shift) b.classList.add("on");
+        return b;
+    }))));
+}
+// The keyboard sits in the page flow under the message bar, so taps line up with the keys
+function place() {
+    const app = $("app-screen");
+    const home = app.classList.contains("hidden") || document.querySelector(".font-studio") || !$("modal").classList.contains("hidden") ? document.body : app;
+    if (kb.parentNode !== home) home.append(kb);
 }
 function fit() {
     const open = !kb.classList.contains("hidden");
-    root.setProperty("--kb", open ? `${kb.offsetHeight}px` : "0px");
+    root.setProperty("--kb", open && kb.parentNode === document.body ? `${kb.offsetHeight}px` : "0px");
     document.body.classList.toggle("kb-open", open);
+    scrollTo(0, 0);
     if (open) box.scrollTop = box.scrollHeight;
 }
-function show(input) {
+function show(input, emoji = false) {
     target = input;
-    const auto = !input.value && input.id !== "code-input";
-    shift = auto || input.id === "code-input";
+    emojiPage = emoji;
+    shift = input.id === "code-input" || !input.value;
+    place();
     kb.classList.remove("hidden");
     draw(); fit();
-    setTimeout(() => input.scrollIntoView({ block: "nearest" }), 50);
 }
 function hide() { kb.classList.add("hidden"); fit(); }
+$("emoji-btn").addEventListener("pointerdown", e => e.preventDefault());
+$("emoji-btn").onclick = e => {
+    e.stopPropagation();
+    if (!kb.classList.contains("hidden") && emojiPage) { emojiPage = false; return touch ? (draw(), fit()) : hide(); }
+    const input = $("message-input");
+    if (touch) { system = false; input.inputMode = "none"; input.focus(); }
+    show(input, true);
+};
 function insert(text) {
     const max = target.maxLength > 0 ? target.maxLength : Infinity;
     if (target.value.length + text.length > max) return;
@@ -142,29 +171,44 @@ function press_(k) {
     if (!target) return;
     if (k === "⇧") shift = !shift;
     else if (k === "123" || k === "abc") symbols = !symbols;
-    else if (k === "▼") return target.blur();
-    else if (k === "🌐") { // hand over to the phone's own keyboard
-        system = true; target.inputMode = "text"; hide(); const t = target; t.blur(); return t.focus();
+    else if (k === "emoji" || k === "abc2") { emojiPage = k === "emoji"; if (!touch && !emojiPage) return hide(); }
+    else if (k === "▼") { hide(); return target.blur(); }
+    else if (k === "globe") { // hand over to the phone's own keyboard
+        system = true; const t = target; hide(); t.blur(); t.inputMode = "text"; return t.focus();
     } else if (k === "⌫") return erase();
     else if (k === "⏎") {
         if (target.tagName === "TEXTAREA") return insert("\n");
         return target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     } else {
-        insert(k === "space" ? " " : shift ? k.toUpperCase() : k);
+        insert(k === "space" ? " " : shift && k.length === 1 ? k.toUpperCase() : k);
         if (shift && target.id !== "code-input") shift = false; else return;
     }
-    draw();
+    draw(); fit();
 }
+// A key acts when the finger lifts from the same key it touched, so no tap can fall
+// through to another key, and scrolling the emoji list does not type anything
+let down = null;
+const release = () => { clearTimeout(repeat); down?.el.classList.remove("down"); down = null; };
 kb.addEventListener("pointerdown", e => {
-    e.preventDefault(); e.stopPropagation(); // keep the cursor in the text box
-    const key = e.target.closest(".kb-key");
-    if (!key) return;
-    navigator.vibrate?.(8);
-    const k = key.dataset.k;
-    press_(k);
-    if (k === "⌫") repeat = setTimeout(function again() { erase(); repeat = setTimeout(again, 70); }, 400);
+    e.stopPropagation();
+    if (!e.target.closest(".emoji-grid")) e.preventDefault();
+    const el = e.target.closest(".kb-key");
+    if (!el) return;
+    release();
+    down = { el, x: e.clientX, y: e.clientY, repeated: false };
+    el.classList.add("down");
+    if (el.dataset.k === "⌫") repeat = setTimeout(function again() { if (!down) return; down.repeated = true; erase(); repeat = setTimeout(again, 70); }, 400);
 });
-["pointerup", "pointercancel", "pointerleave"].forEach(t => kb.addEventListener(t, () => clearTimeout(repeat)));
+kb.addEventListener("pointerup", e => {
+    e.preventDefault();
+    const tap = down;
+    release();
+    if (!tap || tap.repeated || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 24) return;
+    navigator.vibrate?.(8);
+    press_(tap.el.dataset.k);
+});
+kb.addEventListener("pointercancel", release);
+kb.addEventListener("mousedown", e => e.preventDefault()); // keep the cursor in the text box
 kb.addEventListener("click", e => e.stopPropagation());
 if (touch) {
     const prepare = e => { if (!system && typable(e.target)) e.target.inputMode = "none"; };
@@ -208,8 +252,8 @@ function apply() {
 apply();
 export function openFontStudio() {
     const panel = make("div", "font-studio");
-    panel.innerHTML = `<div class="studio-card"><header><b>Fonts &amp; style (${fonts.length} fonts)</b><button type="button" data-close>✕</button></header>
-        <p class="preview">Mambo vipi? The quick brown fox 123 😎</p>
+    panel.innerHTML = `<div class="studio-card"><header><b>Fonts &amp; style (${fonts.length} fonts)</b><button type="button" data-close>${icon("xmark")}</button></header>
+        <p class="preview">Mambo vipi? The quick brown fox 123</p>
         <label>Size<input type="range" data-s="size" min="12" max="24"></label>
         <label>Thickness<input type="range" data-s="weight" min="300" max="700" step="100"></label>
         <label>Spacing<input type="range" data-s="space" min="0" max="3" step="0.5"></label>

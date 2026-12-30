@@ -1,4 +1,5 @@
 // Mentions, replies, member list and the auto-growing message box.
+import { icon } from "./icons.js";
 const MARK = "\u0001";
 export const pack = (text, reply) => reply ? MARK + JSON.stringify({ t: text, r: reply }) : text;
 export function unpack(plain) {
@@ -50,7 +51,8 @@ export function setupComposer(input, send, members) {
         if (!next) return preview.replaceChildren();
         const quote = el("div", "quote");
         quote.append(el("b", "", next.name), el("span", "", next.text));
-        const close = el("button", "", "✕");
+        const close = el("button", "");
+        close.innerHTML = icon("xmark");
         close.type = "button";
         close.onclick = () => setReply(null);
         preview.replaceChildren(quote, close);
