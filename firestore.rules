@@ -16,6 +16,11 @@ service cloud.firestore {
           && request.resource.data.type == resource.data.type
           && request.resource.data.get('admin', '') == resource.data.get('admin', ''))
         ||
+        // the group admin may add people, but changes nothing else
+        (resource.data.type == 'group' && resource.data.get('admin', '') == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])
+          && request.resource.data.members.hasAll(resource.data.members))
+        ||
         // group link: a newcomer may add only themselves
         (resource.data.type == 'group' && 'admin' in resource.data
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['members'])

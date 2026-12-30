@@ -228,6 +228,7 @@
                         class="chat-header-name"
                     ></div>
 
+                    <button id="add-member-btn" class="icon-btn hidden" title="Add members" type="button"><i class="fa-solid fa-user-plus"></i></button>
                     <button id="group-link-btn" class="icon-btn hidden" title="Group invite link" type="button"><i class="fa-solid fa-link"></i></button>
 
                 </div>
@@ -449,7 +450,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.7.0";
+const APP_VERSION = "3.8.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -750,7 +751,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Use your name and login code to open your account on any device.</p>
+        <p>Group admins can now add members directly.</p>
         <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("code-btn").onclick = () => showCode();
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
@@ -1438,6 +1439,7 @@ async function openChat(
     const chatRef = doc(db, "chats", chatId);
     chatData = null;
     document.getElementById("group-link-btn").classList.add("hidden");
+    document.getElementById("add-member-btn").classList.add("hidden");
     typingIndicator.classList.add("hidden");
     clearTimeout(typingTimer);
     markRead();
@@ -1517,6 +1519,7 @@ async function openChat(
         if (!docSnap.exists()) return;
         chatData = docSnap.data();
         groupLinkButton.classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
+        document.getElementById("add-member-btn").classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
         paintTicks();
         const others = chatData.members.filter(uid => uid !== currentUser.uid);
         const stamps = Object.fromEntries(others.map(uid => [uid, chatData.typing?.[uid]?.seconds || 0]));
@@ -2299,6 +2302,40 @@ function showGroupModal() {
     };
 }
 
+
+/* The admin adds people directly: tick contacts or type an exact username */
+document.getElementById("add-member-btn").onclick = () => {
+    const groupId = currentChatId;
+    const members = chatData?.members || [];
+    const contacts = [...new Map(knownUsers.map(u => [u.id, u])).values()].filter(u => !members.includes(u.id));
+    modalTitle.textContent = "Add members";
+    modalContent.innerHTML = contacts.map(u => `<label class="member-row"><input type="checkbox" class="user-checkbox" value="${esc(u.id)}"> ${esc(u.username)}</label>`).join("")
+        + `<input id="member-name" type="text" maxlength="24" class="glass-input w-full p-3 rounded-xl mt-2" placeholder="Or type an exact username">`;
+    modalSave.textContent = "Add";
+    modal.classList.remove("hidden");
+    modalSave.onclick = async () => {
+        const ids = new Set([...modalContent.querySelectorAll(".user-checkbox:checked")].map(box => box.value));
+        const name = document.getElementById("member-name").value.trim();
+        try {
+            if (name) {
+                const found = await getDocs(query(collection(db, "users"), where("username", "==", name)));
+                if (found.empty) return alert(`No user named "${name}".`);
+                ids.add(found.docs[0].id);
+            }
+            const fresh = [...ids].filter(id => !members.includes(id));
+            if (!fresh.length) return alert("Choose someone who is not already in the group.");
+            for (const id of fresh) { // someone without an encryption key would block all group messages
+                const user = (await getDoc(doc(db, "users", id))).data();
+                if (!user?.publicKey) return alert(`${user?.username || "That user"} needs to open the updated app once before being added.`);
+            }
+            modal.classList.add("hidden");
+            await updateDoc(doc(db, "chats", groupId), { members: arrayUnion(...fresh) });
+            alert(fresh.length === 1 ? "Member added." : `${fresh.length} members added.`);
+        } catch (e) {
+            alert("Could not add: " + (e.code || e.message));
+        }
+    };
+};
 
 /* Group links: ?group=<chat id> adds the person who opens it */
 async function acceptGroupInvite() {
