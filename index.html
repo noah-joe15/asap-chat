@@ -16,7 +16,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 
-    <title>Secret Lobby</title>
+    <title>Hidden Lobby</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
@@ -63,7 +63,7 @@
             <i class="fa-solid fa-comments"></i>
         </div>
 
-        <h1 class="text-2xl font-bold mb-1 text-white">Secret Lobby</h1>
+        <h1 class="text-2xl font-bold mb-1 text-white">Hidden Lobby</h1>
         <p class="join-sub">Pick a name and start chatting</p>
         <label class="photo-pick" for="photo-input"><span id="join-photo" class="chat-avatar"><i class="fa-solid fa-camera"></i></span>Add a photo (optional)</label>
         <input id="photo-input" type="file" accept="image/*" hidden>
@@ -101,7 +101,7 @@
 
             <h1>
                 <i class="fa-solid fa-bolt"></i>
-                <span>Secret Lobby</span>
+                <span>Hidden Lobby</span>
             </h1>
 
         </div>
@@ -807,7 +807,7 @@ async function acceptInvite() {
 document.getElementById("invite-btn").onclick = async () => {
     const link = `${location.origin}${location.pathname}?invite=${currentUser.uid}`;
     try {
-        if (navigator.share) return await navigator.share({ title: "Secret Lobby", text: "Chat with me on Secret Lobby", url: link });
+        if (navigator.share) return await navigator.share({ title: "Hidden Lobby", text: "Chat with me on Hidden Lobby", url: link });
         await navigator.clipboard.writeText(link);
         alert("Invite link copied. Send it to your friend.");
     } catch (e) {
@@ -2414,7 +2414,7 @@ const groupLinkButton = document.getElementById("group-link-btn");
 groupLinkButton.onclick = async () => {
     const link = `${location.origin}${location.pathname}?group=${currentChatId}`;
     try {
-        if (navigator.share) return await navigator.share({ title: "Secret Lobby", text: `Join my group "${chatHeaderName.textContent}"`, url: link });
+        if (navigator.share) return await navigator.share({ title: "Hidden Lobby", text: `Join my group "${chatHeaderName.textContent}"`, url: link });
         await navigator.clipboard.writeText(link);
         alert("Group link copied.");
     } catch (e) {
