@@ -240,6 +240,7 @@
                         class="chat-header-name"
                     ></div>
 
+                    <button id="block-btn" class="chip-btn hidden" type="button">Block</button>
                     <button id="add-member-btn" class="icon-btn hidden" title="Add members" type="button"><i class="fa-solid fa-user-plus"></i></button>
                     <button id="group-link-btn" class="icon-btn hidden" title="Group invite link" type="button"><i class="fa-solid fa-link"></i></button>
 
@@ -452,7 +453,8 @@ import {
     updateDoc,
     increment,
     deleteDoc,
-    arrayUnion
+    arrayUnion,
+    arrayRemove
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 
@@ -460,7 +462,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.6.0";
+const APP_VERSION = "4.7.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -762,7 +764,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Messages now send on the first tap.</p>
+        <p>Block people, and group admins can remove members and reset the invite link.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -791,6 +793,8 @@ function enterApp(user) {
     if (cached) showMyPhoto(cached);
     unsubscribeMe?.();
     unsubscribeMe = onSnapshot(doc(db, "users", user.uid), d => {
+        myBlocked = new Set(d.data()?.blocked || []);
+        applyBlocks();
         const photo = d.data()?.photo;
         if (!photo) return;
         localStorage.setItem(`photo:${user.uid}`, photo);
@@ -889,6 +893,11 @@ async function encryptFor(chatId, text) {
     const mine = await keysReady;
     const chat = await getDoc(doc(db, "chats", chatId));
     const recipients = {};
+    if (chat.data().type === "direct") {
+        const other = chat.data().members.find(uid => uid !== currentUser.uid);
+        if (myBlocked.has(other)) throw new Error("You blocked this person. Unblock them to send.");
+        if ((await getDoc(doc(db, "users", other))).data()?.blocked?.includes(currentUser.uid)) throw new Error("You can't message this person.");
+    }
     for (const uid of chat.data().members) {
         const user = uid === currentUser.uid ? null : (await getDoc(doc(db, "users", uid))).data();
         const key = user ? user.publicKey : mine.publicKey;
@@ -1039,14 +1048,69 @@ messagesContainer.addEventListener("click", e => {
     composer.setReply({ id: bubble.dataset.msg, name, text: bubble.dataset.quote });
 });
 
+// Block list and group moderation
+let myBlocked = new Set();
+const blockButton = document.getElementById("block-btn");
+const otherPerson = () => chatData?.type === "direct" ? chatData.members.find(uid => uid !== currentUser.uid) : null;
+
+function applyBlocks() {
+    for (const bubble of messagesContainer.querySelectorAll(".msg-bubble")) bubble.hidden = myBlocked.has(bubble.dataset.uid);
+    const other = otherPerson();
+    blockButton.classList.toggle("hidden", !other);
+    blockButton.textContent = myBlocked.has(other) ? "Unblock" : "Block";
+}
+
+// The app's own yes/no pop-up
+function ask(title, text, yes, action) {
+    modalTitle.textContent = title;
+    modalContent.innerHTML = `<p class="text-white/70">${esc(text)}</p>`;
+    modalSave.textContent = yes;
+    modal.classList.remove("hidden");
+    modalSave.onclick = async () => {
+        modal.classList.add("hidden");
+        try { await action(); }
+        catch (e) {
+            alert(e.code === "permission-denied" ? "The database rules refused this. Publish the latest rules in Firebase." : "That did not work: " + (e.code || e.message));
+        }
+    };
+}
+
+function toggleBlock(id, name) {
+    const blocked = myBlocked.has(id);
+    ask(`${blocked ? "Unblock" : "Block"} ${name}?`,
+        blocked ? "They will be able to message you again." : "They can't send you direct messages, and their group messages are hidden from you.",
+        blocked ? "Unblock" : "Block",
+        () => updateDoc(doc(db, "users", currentUser.uid), { blocked: blocked ? arrayRemove(id) : arrayUnion(id) }));
+}
+blockButton.onclick = e => { e.stopPropagation(); const id = otherPerson(); if (id) toggleBlock(id, chatHeaderName.textContent); };
+
+const newInviteCode = () => [...crypto.getRandomValues(new Uint8Array(12))].map(b => (b % 36).toString(36)).join("");
+
 // Tap the group name to see who is in it
 document.querySelector(".chat-header-info").addEventListener("click", async e => {
     if (chatData?.type !== "group" || e.target.closest("button")) return;
-    const chat = chatData;
+    const chat = chatData, groupId = currentChatId;
+    const amAdmin = chat.admin === currentUser.uid;
     await namesReady;
     modalTitle.textContent = `${chatHeaderName.textContent} · ${memberList.length} members`;
-    modalContent.innerHTML = memberList.map(u => `<div class="member-row"><span class="chat-avatar">${avatarHtml(u.photo, u.username || "?")}</span>
-        <span>${esc(u.username || "User")}${u.id === currentUser.uid ? " (you)" : ""}</span>${u.id === chat.admin ? '<small class="admin-tag">Admin</small>' : ""}</div>`).join("");
+    modalContent.innerHTML = memberList.map(u => `<div class="member-row" data-id="${esc(u.id)}"><span class="chat-avatar">${avatarHtml(u.photo, u.username || "?")}</span>
+        <span class="member-name">${esc(u.username || "User")}${u.id === currentUser.uid ? " (you)" : ""}</span>${u.id === chat.admin ? '<small class="admin-tag">Admin</small>' : ""}
+        ${u.id === currentUser.uid ? "" : `<button type="button" class="chip-btn" data-act="block">${myBlocked.has(u.id) ? "Unblock" : "Block"}</button>`}
+        ${amAdmin && u.id !== currentUser.uid ? '<button type="button" class="chip-btn danger" data-act="remove">Remove</button>' : ""}</div>`).join("")
+        + (amAdmin ? '<button type="button" class="chip-btn" data-act="reset">Reset invite link</button>' : "");
+    modalContent.querySelectorAll("[data-act]").forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        const id = button.closest(".member-row")?.dataset.id;
+        const name = memberList.find(u => u.id === id)?.username || "User";
+        const ref = doc(db, "chats", groupId);
+        if (button.dataset.act === "block") return toggleBlock(id, name);
+        if (button.dataset.act === "reset")
+            return ask("Reset invite link?", "The old link will stop working.", "Reset", () => updateDoc(ref, { inviteCode: newInviteCode() }));
+        ask(`Remove ${name}?`, "They lose access to this group, and the old invite link stops working.", "Remove", async () => {
+            await updateDoc(ref, { members: arrayRemove(id), inviteCode: newInviteCode() });
+            await announce(groupId, { removed: [name] }, []).catch(err => console.warn(err));
+        });
+    });
     modalSave.textContent = "Close";
     modalSave.onclick = () => modal.classList.add("hidden");
     modal.classList.remove("hidden");
@@ -1494,6 +1558,7 @@ async function openChat(
 
     const chatRef = doc(db, "chats", chatId);
     chatData = null;
+    document.getElementById("block-btn").classList.add("hidden");
     memberNames = []; memberList = []; memberKey = "";
     composer.clear();
     document.querySelector(".chat-header-info").classList.remove("is-group");
@@ -1577,7 +1642,12 @@ async function openChat(
     unsubscribeTyping = onSnapshot(chatRef, docSnap => {
         if (!docSnap.exists()) return;
         chatData = docSnap.data();
+        if (!chatData.members.includes(currentUser.uid)) {
+            closeChat();
+            return alert("You are no longer in this group.");
+        }
         loadMembers(chatData);
+        applyBlocks();
         document.querySelector(".chat-header-info").classList.toggle("is-group", chatData.type === "group");
         groupLinkButton.classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
         document.getElementById("add-member-btn").classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
@@ -1641,7 +1711,8 @@ function renderMessage(
         note.dataset.msg = docSnap.id;
         const names = msg.addedNames || [];
         const mine = (msg.added || []).indexOf(currentUser.uid);
-        note.textContent = msg.joined ? `${isMe ? "You" : msg.senderName} joined with the group link`
+        note.textContent = msg.removed ? `${isMe ? "You" : msg.senderName} removed ${msg.removed.join(", ")}`
+            : msg.joined ? `${isMe ? "You" : msg.senderName} joined with the group link`
             : mine >= 0 ? `${msg.senderName} added you`
             : `${isMe ? "You" : msg.senderName} added ${names.join(", ")}`;
         messagesContainer.appendChild(note);
@@ -1741,6 +1812,8 @@ function renderMessage(
     `;
 
 
+    bubble.dataset.uid = msg.senderId;
+    bubble.hidden = myBlocked.has(msg.senderId);
     bubble.dataset.sender = isMe ? "You" : msg.senderName || "User";
     bubble.dataset.quote = msg.type === "voice" ? "Voice note" : (msg.text || "").slice(0, 120);
     messagesContainer.appendChild(bubble);
@@ -2283,7 +2356,9 @@ async function acceptGroupInvite() {
     const url = new URL(location.href);
     const groupId = url.searchParams.get("group");
     if (!groupId) return;
+    const code = url.searchParams.get("k");
     url.searchParams.delete("group");
+    url.searchParams.delete("k");
     history.replaceState(null, "", url);
     try {
         if (groupId.includes("/")) throw new Error("bad link");
@@ -2292,20 +2367,20 @@ async function acceptGroupInvite() {
         // Only members can read a group, so a failed read means this person is new
         const already = await getDoc(ref).then(d => d.data()?.members.includes(currentUser.uid)).catch(() => false);
         if (!already) {
-            await updateDoc(ref, { members: arrayUnion(currentUser.uid) });
+            await updateDoc(ref, { members: arrayUnion(currentUser.uid), ...(code && { joinCode: `${code}:${currentUser.uid}` }) });
             await announce(groupId, { joined: true }, []).catch(e => console.warn(e));
         }
         const group = await getDoc(ref);
         openChat(groupId, group.data().name);
         closeSidebar();
     } catch (e) {
-        alert("Could not join the group: " + (e.code || e.message));
+        alert(e.code === "permission-denied" ? "This group link no longer works. Ask the admin for a new one." : "Could not join the group: " + (e.code || e.message));
     }
 }
 
 const groupLinkButton = document.getElementById("group-link-btn");
 groupLinkButton.onclick = async () => {
-    const link = `${location.origin}${location.pathname}?group=${currentChatId}`;
+    const link = `${location.origin}${location.pathname}?group=${currentChatId}${chatData?.inviteCode ? `&k=${chatData.inviteCode}` : ""}`;
     try {
         if (navigator.share) return await navigator.share({ title: "Hidden Lobby", text: `Join my group "${chatHeaderName.textContent}"`, url: link });
         await navigator.clipboard.writeText(link);

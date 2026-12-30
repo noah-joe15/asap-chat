@@ -275,3 +275,8 @@ i[class*=fa-]{font-style:normal}
 .kb-key.down,.kb-key.on{color:#0a0320}
 .app-screen:has(.cyber-kb:not(.hidden)) .chat-header{padding-top:4px;padding-bottom:4px}
 @media (max-height:500px){.kb-key{height:30px}.kb-row{margin:3px 0}}
+.chip-btn{flex:none;padding:6px 12px;border-radius:99px;background:#ffffff17;font-size:12px;font-weight:600}
+.chip-btn.danger{background:#e5484d33;color:#ff9b9e}
+.member-row .member-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.member-row .admin-tag{margin-left:0}
+.msg-bubble[hidden]{display:none}
