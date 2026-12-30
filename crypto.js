@@ -5,7 +5,13 @@ const curve = { name: "ECDH", namedCurve: "P-256" };
 const b64 = buf => { let s = ""; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
+// Safari can leave the database waiting forever, so give up after a few seconds and retry once
 function store(mode, run) {
+    const attempt = () => Promise.race([openStore(mode, run), new Promise((_, reject) => setTimeout(() => reject(new Error("Device storage is not responding. Close the app and open it again.")), 5000))]);
+    return attempt().catch(attempt);
+}
+
+function openStore(mode, run) {
     return new Promise((resolve, reject) => {
         const open = indexedDB.open("secret-lobby", 1);
         open.onupgradeneeded = () => open.result.createObjectStore("keys");

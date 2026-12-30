@@ -418,6 +418,7 @@
 
 import { pack, unpack, showText, setupComposer } from "./extras.js";
 import "./icons.js";
+import "./stability.js";
 import { openFontStudio, solarOn, toggleSolar } from "./ui.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
 
@@ -459,7 +460,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.4.0";
+const APP_VERSION = "4.5.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -761,7 +762,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>A simpler sign-in screen with steps on how to start.</p>
+        <p>Keyboard fits your screen, sign-in no longer hangs, and the app updates itself.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -771,8 +772,13 @@ window.addEventListener("appReady", () => {
 
     onAuthStateChanged(auth, async user => {
         if (joining) return;
-        if (user && (await getDoc(doc(db, "users", user.uid))).exists()) enterApp(user);
-        else showJoin();
+        try {
+            if (user && (await inTime(getDoc(doc(db, "users", user.uid)))).exists()) enterApp(user);
+            else showJoin();
+        } catch (e) {
+            showJoin();
+            alert("Could not open your account. Check your internet and try again.");
+        }
     });
 
 });
@@ -928,21 +934,28 @@ function showJoin() {
    JOIN (no password)
 ========================================================= */
 
+// Nothing may wait forever: after 20 seconds give up and let the person try again
+function inTime(promise) {
+    return Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("The connection is too slow. Please try again.")), 20000))]);
+}
+
 joinBtn.onclick = async () => {
     const name = usernameInput.value.trim();
     const typed = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (name.length < 2) return alert("Enter a name with at least 2 characters.");
     joining = true;
     joinBtn.disabled = true;
+    const label = joinBtn.innerHTML;
+    joinBtn.textContent = "Signing in...";
     try {
-        if (auth.currentUser) await signOut(auth);
-        const email = await accountEmail(name);
+        if (auth.currentUser) await inTime(signOut(auth));
+        const email = await inTime(accountEmail(name));
         const code = typed ? typed.match(/.{1,4}/g).join("-") : newCode();
         const { user } = typed
-            ? await signInWithEmailAndPassword(auth, email, code)
-            : await createUserWithEmailAndPassword(auth, email, code);
+            ? await inTime(signInWithEmailAndPassword(auth, email, code))
+            : await inTime(createUserWithEmailAndPassword(auth, email, code));
         const record = doc(db, "users", user.uid);
-        if (!(await getDoc(record)).exists()) {
+        if (!(await inTime(getDoc(record))).exists()) {
             const taken = await getDocs(query(collection(db, "users"), where("username", "==", name)));
             if (taken.docs.some(d => d.id !== user.uid)) {
                 await user.delete();
@@ -961,6 +974,7 @@ joinBtn.onclick = async () => {
     } finally {
         joining = false;
         joinBtn.disabled = false;
+        joinBtn.innerHTML = label;
     }
 };
 
