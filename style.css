@@ -227,3 +227,4 @@ i[class*=fa-]{font-style:normal}
 .messages-container{background:#0b141a66!important}
 @media (prefers-reduced-motion:reduce){.comet{display:none}}
 .ico{display:inline-block;flex:none}
+.solar{position:fixed;inset:0;z-index:-1;pointer-events:none}

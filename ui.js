@@ -302,3 +302,19 @@ const comet = make("i", "comet");
 comet.addEventListener("animationiteration", () => (comet.style.top = `${8 + Math.random() * 50}%`)); // new path each pass
 sky.append(comet);
 document.body.append(sky);
+
+/* ---------- solar system background (loaded after the chat, can be switched off) ---------- */
+let stopSolar = null, starting = false;
+export const solarOn = () => localStorage.getItem("solar") !== "off";
+async function syncSolar() {
+    if (solarOn() && !stopSolar && !starting) {
+        starting = true;
+        try {
+            const { startSolarSystem } = await import("./solar.js");
+            if (solarOn()) stopSolar = startSolarSystem();
+        } catch (e) { console.warn("Solar system unavailable:", e); }
+        starting = false;
+    } else if (!solarOn() && stopSolar) { stopSolar(); stopSolar = null; }
+}
+export function toggleSolar() { localStorage.setItem("solar", solarOn() ? "off" : "on"); syncSolar(); }
+setTimeout(syncSolar, 1200);

@@ -404,7 +404,7 @@
 
 import { pack, unpack, showText, setupComposer } from "./extras.js";
 import "./icons.js";
-import { openFontStudio } from "./ui.js";
+import { openFontStudio, solarOn, toggleSolar } from "./ui.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
 
 import {
@@ -445,7 +445,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.2.0";
+const APP_VERSION = "4.3.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -747,9 +747,10 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Twinkling stars, a passing comet and easier font settings.</p>
-        <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
+        <p>A solar system with moons now orbits behind your chats.</p>
+        <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
+    document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
     document.getElementById("code-btn").onclick = () => showCode();
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
