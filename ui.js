@@ -1,0 +1,233 @@
+// WhatsApp-style messages, the in-app keyboard and the font studio. No Firebase code here.
+const $ = id => document.getElementById(id);
+const make = (tag, cls, text) => { const n = document.createElement(tag); n.className = cls; if (text !== undefined) n.textContent = text; if (tag === "button") n.type = "button"; return n; };
+const root = document.documentElement.style;
+
+/* ---------- messages: tails, names, dates, clock time, big emoji ---------- */
+const box = $("messages-container");
+const colors = ["#53bdeb", "#ff8a65", "#d291ff", "#ffd166", "#7ee081", "#ff7eb6", "#6ee7d8", "#a5b4fc"];
+const dayName = d => {
+    const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+    return days === 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+};
+const observer = new MutationObserver(decorate);
+const watch = () => observer.observe(box, { childList: true, subtree: true });
+function decorate() {
+    observer.disconnect();
+    box.querySelectorAll(".date-chip").forEach(n => n.remove());
+    const joined = new Set();
+    let last = null, day = "";
+    for (const node of [...box.children]) {
+        if (node.classList.contains("system-note")) {
+            last = null;
+            if (node.textContent.endsWith("joined with the group link")) { // older duplicates
+                node.hidden = joined.has(node.textContent);
+                joined.add(node.textContent);
+            }
+            continue;
+        }
+        if (!node.classList.contains("msg-bubble")) continue;
+        const date = new Date(Number(node.dataset.ts) || Date.now());
+        const label = dayName(date);
+        if (label !== day) { box.insertBefore(make("div", "date-chip", label), node); day = label; last = null; }
+        const sender = node.dataset.sender || "";
+        node.classList.toggle("first", sender !== last);
+        last = sender;
+        const name = node.querySelector(".sender-name");
+        if (name) name.style.color = colors[[...sender].reduce((a, c) => a + c.codePointAt(0), 0) % colors.length];
+        const time = node.querySelector(".msg-time");
+        const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        const prefix = time.textContent.includes("Not encrypted") ? "🔓 " : "";
+        if (time.firstChild?.nodeType === 3 && time.firstChild.textContent !== prefix + clock + " ") time.firstChild.textContent = prefix + clock + " ";
+        const text = node.querySelector(".message-text");
+        node.classList.toggle("big-emoji", !!text && !text.querySelector(".quote") && /^(\p{Extended_Pictographic}|\uFE0F|\u200D|\s){1,12}$/u.test(text.textContent.trim()));
+    }
+    watch();
+}
+watch();
+
+/* ---------- message menu: long press, right click, or the arrow on a computer ---------- */
+const menu = make("div", "msg-menu hidden");
+document.body.append(menu);
+const closeMenu = () => menu.classList.add("hidden");
+function openMenu(bubble, x, y) {
+    const item = (label, run) => { const b = make("button", "", label); b.onclick = e => { e.stopPropagation(); closeMenu(); run(); }; return b; };
+    const items = [item("↩  Reply", () => bubble.querySelector(".reply-btn").click())];
+    const text = bubble.querySelector(".message-text");
+    if (text && !text.querySelector("audio")) items.push(item("⧉  Copy", () => {
+        const copy = text.cloneNode(true);
+        copy.querySelector(".quote")?.remove();
+        navigator.clipboard.writeText(copy.textContent.trim()).catch(() => {});
+    }));
+    const remove = bubble.querySelector(".delete-msg-btn");
+    if (remove) items.push(item("🗑  Delete", () => remove.click()));
+    menu.replaceChildren(...items);
+    menu.classList.remove("hidden");
+    menu.style.left = `${Math.max(8, Math.min(x, innerWidth - menu.offsetWidth - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(y, innerHeight - menu.offsetHeight - 8))}px`;
+}
+let press = null, pressedAt = 0;
+const cancel = () => clearTimeout(press);
+box.addEventListener("touchstart", e => {
+    const bubble = e.target.closest(".msg-bubble");
+    if (!bubble || e.target.closest("audio")) return;
+    const { clientX, clientY } = e.touches[0];
+    press = setTimeout(() => { pressedAt = Date.now(); navigator.vibrate?.(30); openMenu(bubble, clientX, clientY); }, 450);
+}, { passive: true });
+["touchend", "touchmove", "touchcancel"].forEach(t => box.addEventListener(t, cancel, { passive: true }));
+box.addEventListener("contextmenu", e => {
+    const bubble = e.target.closest(".msg-bubble");
+    if (bubble) { e.preventDefault(); cancel(); openMenu(bubble, e.clientX, e.clientY); }
+});
+box.addEventListener("mouseover", e => {
+    const bubble = e.target.closest(".msg-bubble");
+    if (!bubble || bubble.querySelector(".more-btn") || !matchMedia("(hover: hover)").matches) return;
+    const more = make("button", "more-btn", "⌄");
+    more.onclick = ev => { ev.stopPropagation(); openMenu(bubble, ev.clientX, ev.clientY); };
+    bubble.append(more);
+});
+document.addEventListener("click", e => { if (!menu.contains(e.target) && Date.now() - pressedAt > 600) closeMenu(); });
+box.addEventListener("scroll", closeMenu);
+
+/* ---------- in-app cyberpunk keyboard (touch screens) ---------- */
+const touch = matchMedia("(pointer: coarse)").matches;
+let target = null, shift = false, symbols = false, system = false, repeat = null;
+const kb = make("div", "cyber-kb hidden");
+document.body.append(kb);
+const typable = n => n?.matches?.("textarea, input:not([type]), input[type=text], input[type=search]");
+const letters = ["qwertyuiop", "asdfghjkl", "⇧zxcvbnm⌫"], signs = ["1234567890", "@#$_&-+()/", "*\"':;!?=%⌫"];
+function draw() {
+    const rows = (symbols ? signs : letters).map(r => [...r]);
+    rows.push([symbols ? "abc" : "123", "🌐", ",", "space", ".", "⏎", "▼"]);
+    kb.replaceChildren(...rows.map(keys => {
+        const row = make("div", "kb-row");
+        row.append(...keys.map(k => {
+            const b = make("button", "kb-key", k.length === 1 && shift ? k.toUpperCase() : k);
+            b.dataset.k = k;
+            if (k === "space") b.classList.add("wide");
+            if (k === "⇧" && shift) b.classList.add("on");
+            return b;
+        }));
+        return row;
+    }));
+}
+function fit() {
+    const open = !kb.classList.contains("hidden");
+    root.setProperty("--kb", open ? `${kb.offsetHeight}px` : "0px");
+    document.body.classList.toggle("kb-open", open);
+    if (open) box.scrollTop = box.scrollHeight;
+}
+function show(input) {
+    target = input;
+    const auto = !input.value && input.id !== "code-input";
+    shift = auto || input.id === "code-input";
+    kb.classList.remove("hidden");
+    draw(); fit();
+    setTimeout(() => input.scrollIntoView({ block: "nearest" }), 50);
+}
+function hide() { kb.classList.add("hidden"); fit(); }
+function insert(text) {
+    const max = target.maxLength > 0 ? target.maxLength : Infinity;
+    if (target.value.length + text.length > max) return;
+    target.setRangeText(text, target.selectionStart, target.selectionEnd, "end");
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function erase() {
+    let { selectionStart: a, selectionEnd: b } = target;
+    if (a === b) { const before = [...target.value.slice(0, a)].pop() || ""; a -= before.length; }
+    target.setRangeText("", a, b, "end");
+    target.dispatchEvent(new Event("input", { bubbles: true }));
+}
+function press_(k) {
+    if (!target) return;
+    if (k === "⇧") shift = !shift;
+    else if (k === "123" || k === "abc") symbols = !symbols;
+    else if (k === "▼") return target.blur();
+    else if (k === "🌐") { // hand over to the phone's own keyboard
+        system = true; target.inputMode = "text"; hide(); const t = target; t.blur(); return t.focus();
+    } else if (k === "⌫") return erase();
+    else if (k === "⏎") {
+        if (target.tagName === "TEXTAREA") return insert("\n");
+        return target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    } else {
+        insert(k === "space" ? " " : shift ? k.toUpperCase() : k);
+        if (shift && target.id !== "code-input") shift = false; else return;
+    }
+    draw();
+}
+kb.addEventListener("pointerdown", e => {
+    e.preventDefault(); e.stopPropagation(); // keep the cursor in the text box
+    const key = e.target.closest(".kb-key");
+    if (!key) return;
+    navigator.vibrate?.(8);
+    const k = key.dataset.k;
+    press_(k);
+    if (k === "⌫") repeat = setTimeout(function again() { erase(); repeat = setTimeout(again, 70); }, 400);
+});
+["pointerup", "pointercancel", "pointerleave"].forEach(t => kb.addEventListener(t, () => clearTimeout(repeat)));
+kb.addEventListener("click", e => e.stopPropagation());
+if (touch) {
+    const prepare = e => { if (!system && typable(e.target)) e.target.inputMode = "none"; };
+    document.addEventListener("pointerdown", prepare, true);
+    document.addEventListener("touchstart", prepare, { capture: true, passive: true });
+    document.addEventListener("focusin", e => { if (typable(e.target) && !system) { e.target.inputMode = "none"; show(e.target); } });
+    document.addEventListener("focusout", () => setTimeout(() => {
+        if (!typable(document.activeElement)) { hide(); system = false; }
+    }, 80));
+    // Tapping send must not close the keyboard
+    ["send-btn", "emoji-bar"].forEach(id => $(id)?.addEventListener("pointerdown", e => e.preventDefault()));
+    document.querySelectorAll("textarea, input[type=text], input[type=search], input:not([type])").forEach(n => (n.inputMode = "none"));
+}
+
+/* ---------- font studio ---------- */
+const fonts = ("Inter,Roboto,Open Sans,Lato,Montserrat,Poppins,Nunito,Raleway,Ubuntu,Oswald,Source Sans 3,Noto Sans,PT Sans,Merriweather,Playfair Display,Rubik,Work Sans,Quicksand,Mulish,Karla,"
+    + "Fira Sans,Barlow,Inconsolata,Heebo,Manrope,DM Sans,Josefin Sans,Cabin,Bitter,Libre Baskerville,Arimo,Hind,Dosis,Oxygen,Titillium Web,Exo 2,Comfortaa,Varela Round,Kanit,Teko,"
+    + "Orbitron,Rajdhani,Audiowide,Share Tech Mono,Press Start 2P,VT323,Michroma,Syncopate,Chakra Petch,Electrolize,Aldrich,Oxanium,Quantico,Jura,Saira,Space Grotesk,Space Mono,JetBrains Mono,Fira Code,IBM Plex Mono,"
+    + "Courier Prime,Special Elite,Anton,Bebas Neue,Righteous,Lobster,Pacifico,Dancing Script,Caveat,Satisfy,Great Vibes,Sacramento,Kalam,Patrick Hand,Indie Flower,Shadows Into Light,Permanent Marker,Amatic SC,Gloria Hallelujah,Architects Daughter,"
+    + "Fredoka,Baloo 2,Bangers,Luckiest Guy,Bungee,Monoton,Creepster,Nosifer,Black Ops One,Russo One,Cinzel,Cormorant Garamond,EB Garamond,Lora,Crimson Text,Zilla Slab,Arvo,Domine,Alfa Slab One,Abril Fatface,"
+    + "Outfit,Sora,Lexend,Figtree,Urbanist,Plus Jakarta Sans").split(",");
+const loaded = new Set();
+function load(name) {
+    if (loaded.has(name)) return;
+    loaded.add(name);
+    const link = make("link", "");
+    link.rel = "stylesheet";
+    link.href = `https://fonts.googleapis.com/css2?family=${name.replace(/ /g, "+")}&display=swap`;
+    document.head.append(link);
+}
+let style = { font: "Inter", size: 15, weight: 400, space: 0 };
+try { style = { ...style, ...JSON.parse(localStorage.getItem("fontStyle")) }; } catch {}
+function apply() {
+    load(style.font);
+    root.setProperty("--app-font", `"${style.font}", system-ui, sans-serif`);
+    root.setProperty("--msg-size", `${style.size}px`);
+    root.setProperty("--msg-weight", style.weight);
+    root.setProperty("--msg-space", `${style.space}px`);
+    try { localStorage.setItem("fontStyle", JSON.stringify(style)); } catch {}
+}
+apply();
+export function openFontStudio() {
+    const panel = make("div", "font-studio");
+    panel.innerHTML = `<div class="studio-card"><header><b>Fonts &amp; style (${fonts.length} fonts)</b><button type="button" data-close>✕</button></header>
+        <p class="preview">Mambo vipi? The quick brown fox 123 😎</p>
+        <label>Size<input type="range" data-s="size" min="12" max="24"></label>
+        <label>Thickness<input type="range" data-s="weight" min="300" max="700" step="100"></label>
+        <label>Spacing<input type="range" data-s="space" min="0" max="3" step="0.5"></label>
+        <input type="search" placeholder="Search fonts" class="chat-search"><div class="font-list"></div><button type="button" data-reset>Reset to default</button></div>`;
+    document.body.append(panel);
+    const list = panel.querySelector(".font-list");
+    const lazy = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) load(e.target.textContent); }), { root: list, rootMargin: "100px" });
+    for (const name of fonts) {
+        const b = make("button", name === style.font ? "on" : "", name);
+        b.style.fontFamily = `"${name}", system-ui`;
+        b.onclick = () => { style.font = name; apply(); list.querySelector(".on")?.classList.remove("on"); b.classList.add("on"); };
+        list.append(b); lazy.observe(b);
+    }
+    const sliders = panel.querySelectorAll("[data-s]");
+    sliders.forEach(s => { s.value = style[s.dataset.s]; s.oninput = () => { style[s.dataset.s] = Number(s.value); apply(); }; });
+    panel.querySelector("input[type=search]").oninput = e => list.querySelectorAll("button").forEach(b => (b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase())));
+    panel.querySelector("[data-reset]").onclick = () => { style = { font: "Inter", size: 15, weight: 400, space: 0 }; apply(); sliders.forEach(s => (s.value = style[s.dataset.s])); };
+    const close = () => { lazy.disconnect(); panel.remove(); hide(); };
+    panel.querySelector("[data-close]").onclick = close;
+    panel.onclick = e => { e.stopPropagation(); if (e.target === panel) close(); };
+}

@@ -404,6 +404,7 @@
 <script type="module">
 
 import { pack, unpack, showText, setupComposer } from "./extras.js";
+import { openFontStudio } from "./ui.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
 
 import {
@@ -444,7 +445,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.9.0";
+const APP_VERSION = "4.0.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -746,8 +747,9 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>New: reply to a message, @mention people, tap a group name to see members, and write longer messages.</p>
-        <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
+        <p>New chat bubbles (hold a message for options), a built-in keyboard, and 100+ fonts below.</p>
+        <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
+    document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("code-btn").onclick = () => showCode();
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -2398,8 +2400,12 @@ async function acceptGroupInvite() {
         if (groupId.includes("/")) throw new Error("bad link");
         await keysReady; // members need a key before others can write to them
         const ref = doc(db, "chats", groupId);
-        await updateDoc(ref, { members: arrayUnion(currentUser.uid) });
-        await announce(groupId, { joined: true }, []).catch(e => console.warn(e));
+        // Only members can read a group, so a failed read means this person is new
+        const already = await getDoc(ref).then(d => d.data()?.members.includes(currentUser.uid)).catch(() => false);
+        if (!already) {
+            await updateDoc(ref, { members: arrayUnion(currentUser.uid) });
+            await announce(groupId, { joined: true }, []).catch(e => console.warn(e));
+        }
         const group = await getDoc(ref);
         openChat(groupId, group.data().name);
         closeSidebar();

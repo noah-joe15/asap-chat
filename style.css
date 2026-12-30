@@ -141,3 +141,56 @@ textarea.message-input{resize:none;line-height:1.4;border-radius:20px;max-height
 .is-group .chat-header-name::after{content:"Tap for members · encrypted"}
 .member-row .chat-avatar{width:36px;height:36px}
 .admin-tag{margin-left:auto;color:#8fe3c0}
+
+/* ===== 4.0 WhatsApp-style messages ===== */
+body{font-family:var(--app-font,Inter,system-ui,sans-serif)}
+.messages-container{gap:2px;background:#0b141a99!important}
+.msg-bubble,.msg-bubble.sent,.msg-bubble.received{max-width:min(82%,520px);min-width:0;padding:6px 9px 8px;border-radius:10px;font-size:var(--msg-size,15px);font-weight:var(--msg-weight,400);letter-spacing:var(--msg-space,0);line-height:1.4;box-shadow:0 1px 1px #0006;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;animation:rise .2s ease}
+.msg-bubble.sent{background:#005c4b}
+.msg-bubble.received{background:#202c33}
+.msg-bubble.first{margin-top:8px}
+.msg-bubble.sent.first{border-top-right-radius:0}
+.msg-bubble.received.first{border-top-left-radius:0}
+.msg-bubble.first::before{content:"";position:absolute;top:0;border-top:9px solid}
+.msg-bubble.sent.first::before{right:-7px;border-top-color:#005c4b;border-right:8px solid transparent}
+.msg-bubble.received.first::before{left:-7px;border-top-color:#202c33;border-left:8px solid transparent}
+.msg-bubble:not(.first) .sender-name{display:none}
+.sender-name{font-size:.84em}
+.msg-bubble .message-text{display:inline;white-space:pre-wrap}
+.msg-bubble .message-text .quote{white-space:normal}
+.msg-time{float:right;margin:7px 0 -4px 10px;font-size:11px;line-height:1.2;color:#ffffff99;white-space:nowrap}
+.msg-bubble .reply-btn,.msg-bubble .delete-msg-btn{display:none}
+.msg-bubble.big-emoji{background:transparent;box-shadow:none}
+.msg-bubble.big-emoji::before{display:none}
+.big-emoji .message-text{font-size:2.6em;line-height:1.2}
+.date-chip,.system-note{align-self:center;flex:none;background:#182229ee;color:#aebac1;border-radius:8px;padding:4px 12px;font-size:12px;margin:8px 0 2px}
+.system-note[hidden]{display:none}
+.more-btn{position:absolute;top:0;right:3px;padding:0 5px;border-radius:8px;background:inherit;opacity:0}
+.msg-bubble:hover .more-btn{opacity:.9;background:#0007}
+.msg-menu{position:fixed;z-index:90;min-width:150px;background:#233138;border-radius:10px;padding:5px 0;box-shadow:0 8px 30px #000a}
+.msg-menu button{display:block;width:100%;text-align:left;padding:11px 18px}
+.msg-menu button:hover{background:#ffffff14}
+
+/* ===== cyberpunk keyboard ===== */
+.app-screen{height:calc(var(--app-height) - var(--kb,0px))}
+body.kb-open .glass-panel,body.kb-open #modal{padding-bottom:var(--kb)!important}
+body.kb-open .emoji-bar{display:none}
+.cyber-kb{position:fixed;left:0;right:0;bottom:0;z-index:100;padding:6px 3px calc(6px + env(safe-area-inset-bottom));background:linear-gradient(#0a0320f5,#05010ff8);border-top:2px solid #ff2bd6;box-shadow:0 -4px 22px #ff2bd666;touch-action:none;-webkit-user-select:none;user-select:none}
+.kb-row{display:flex;justify-content:center;gap:4px;margin:4px 0;max-width:720px;margin-inline:auto}
+.kb-key{flex:1;min-width:0;height:42px;font:700 18px "Share Tech Mono",ui-monospace,monospace;color:#7ffcff;text-shadow:0 0 6px #00f0ff;background:#120a2e;border:1px solid #00f0ff88;border-radius:4px;box-shadow:inset 0 0 8px #00f0ff33;clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
+.kb-key.wide{flex:4}
+.kb-key:active,.kb-key.on{background:#fcee0a;color:#0a0320;text-shadow:none}
+@media (max-height:500px){.kb-key{height:32px}}
+
+/* ===== font studio ===== */
+.font-studio{position:fixed;inset:0;bottom:var(--kb,0px);z-index:80;background:#000a;display:flex;align-items:center;justify-content:center;padding:10px}
+.studio-card{display:flex;flex-direction:column;gap:8px;width:min(420px,100%);height:min(640px,100%);overflow-y:auto;background:#111524;border:1px solid var(--line);border-radius:16px;padding:14px}
+.studio-card header{display:flex;justify-content:space-between}
+.studio-card .preview{font-size:var(--msg-size);font-weight:var(--msg-weight);letter-spacing:var(--msg-space);background:#005c4b;border-radius:10px;padding:8px 10px}
+.studio-card label{display:flex;align-items:center;gap:10px;font-size:13px}
+.studio-card label input{flex:1}
+.studio-card .chat-search{margin:0}
+.font-list{flex:1;min-height:150px;overflow-y:auto}
+.font-list button{display:block;width:100%;text-align:left;padding:10px;border-radius:8px;font-size:18px}
+.font-list button[hidden]{display:none}
+.font-list button.on{background:#005c4b}
