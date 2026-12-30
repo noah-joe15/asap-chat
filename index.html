@@ -445,7 +445,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.1.0";
+const APP_VERSION = "4.2.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -747,7 +747,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Better keyboard with emojis, a font button on top, and clean icons.</p>
+        <p>Twinkling stars, a passing comet and easier font settings.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("code-btn").onclick = () => showCode();

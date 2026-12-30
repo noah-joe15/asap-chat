@@ -208,3 +208,22 @@ i[class*=fa-]{font-style:normal}
 .is-group .chat-header-name::after{content:"Tap for members · encrypted"!important}
 @media (max-width:420px){#fonts-top{display:none}}
 @media (max-height:500px){.kb-key{height:32px}.emoji-grid{max-height:100px}}
+
+/* number steppers */
+.stepper{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.stepper span{flex:1;font-size:14px}
+.stepper button{width:42px;height:38px;border-radius:10px;background:#ffffff17;font-size:22px}
+.stepper button:disabled{opacity:.3}
+.stepper input{width:64px;height:38px;text-align:center;font-weight:700;background:#0004;border:1px solid var(--line);border-radius:10px}
+
+/* living sky, behind everything and never blocks taps */
+.sky{position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none}
+.star{position:absolute;border-radius:50%;background:#fff;box-shadow:0 0 6px 1px #cfe4ff;animation:twinkle ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:.15;transform:scale(.6)}50%{opacity:1;transform:scale(1.25)}}
+.comet{position:absolute;top:18%;left:-200px;width:170px;height:3px;border-radius:3px;background:linear-gradient(90deg,transparent,#7fd4ff99 60%,#fff);transform:rotate(12deg);opacity:0;animation:comet 9s linear 1s infinite}
+.comet::after{content:"";position:absolute;right:-3px;top:-3px;width:9px;height:9px;border-radius:50%;background:#fff;box-shadow:0 0 12px 5px #9fdcff,0 0 30px 10px #4aa8ff88}
+/* crosses left to right in the first third, then stays gone until the next pass */
+@keyframes comet{0%{transform:translate(0,0) rotate(12deg);opacity:0}4%{opacity:1}28%{opacity:1}35%,100%{transform:translate(calc(100vw + 400px),calc((100vw + 400px) * .21)) rotate(12deg);opacity:0}}
+.messages-container{background:#0b141a66!important}
+@media (prefers-reduced-motion:reduce){.comet{display:none}}
+.ico{display:inline-block;flex:none}

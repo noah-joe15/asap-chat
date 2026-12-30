@@ -254,9 +254,7 @@ export function openFontStudio() {
     const panel = make("div", "font-studio");
     panel.innerHTML = `<div class="studio-card"><header><b>Fonts &amp; style (${fonts.length} fonts)</b><button type="button" data-close>${icon("xmark")}</button></header>
         <p class="preview">Mambo vipi? The quick brown fox 123</p>
-        <label>Size<input type="range" data-s="size" min="12" max="24"></label>
-        <label>Thickness<input type="range" data-s="weight" min="300" max="700" step="100"></label>
-        <label>Spacing<input type="range" data-s="space" min="0" max="3" step="0.5"></label>
+        <div class="steppers"></div>
         <input type="search" placeholder="Search fonts" class="chat-search"><div class="font-list"></div><button type="button" data-reset>Reset to default</button></div>`;
     document.body.append(panel);
     const list = panel.querySelector(".font-list");
@@ -267,11 +265,40 @@ export function openFontStudio() {
         b.onclick = () => { style.font = name; apply(); list.querySelector(".on")?.classList.remove("on"); b.classList.add("on"); };
         list.append(b); lazy.observe(b);
     }
-    const sliders = panel.querySelectorAll("[data-s]");
-    sliders.forEach(s => { s.value = style[s.dataset.s]; s.oninput = () => { style[s.dataset.s] = Number(s.value); apply(); }; });
+    const limits = { size: ["Size", 12, 24, 1], weight: ["Thickness", 300, 700, 100], space: ["Spacing", 0, 3, 0.5] };
+    const rows = Object.entries(limits).map(([setting, [label, min, max, step]]) => {
+        const row = make("div", "stepper"), less = make("button", "", "−"), more = make("button", "", "+"), value = make("input", "");
+        value.type = "text"; value.inputMode = "decimal"; value.setAttribute("aria-label", label);
+        const refresh = () => { value.value = style[setting]; less.disabled = style[setting] <= min; more.disabled = style[setting] >= max; };
+        const set = n => {
+            if (Number.isFinite(n)) style[setting] = Math.min(max, Math.max(min, Math.round(n / step) * step));
+            apply(); refresh();
+        };
+        less.onclick = () => set(style[setting] - step);
+        more.onclick = () => set(style[setting] + step);
+        value.onchange = () => set(parseFloat(value.value));
+        row.append(make("span", "", label), less, value, more);
+        panel.querySelector(".steppers").append(row);
+        return refresh;
+    });
+    rows.forEach(refresh => refresh());
     panel.querySelector("input[type=search]").oninput = e => list.querySelectorAll("button").forEach(b => (b.hidden = !b.textContent.toLowerCase().includes(e.target.value.toLowerCase())));
-    panel.querySelector("[data-reset]").onclick = () => { style = { font: "Inter", size: 15, weight: 400, space: 0 }; apply(); sliders.forEach(s => (s.value = style[s.dataset.s])); };
+    panel.querySelector("[data-reset]").onclick = () => { style = { font: "Inter", size: 15, weight: 400, space: 0 }; apply(); rows.forEach(refresh => refresh()); };
     const close = () => { lazy.disconnect(); panel.remove(); hide(); };
     panel.querySelector("[data-close]").onclick = close;
     panel.onclick = e => { e.stopPropagation(); if (e.target === panel) close(); };
 }
+
+/* ---------- living sky: twinkling stars and a passing comet ---------- */
+const sky = make("div", "sky");
+sky.setAttribute("aria-hidden", "true");
+for (let i = 0; i < 70; i++) {
+    const star = make("i", "star");
+    const size = 1 + Math.random() * 2.5;
+    star.style.cssText = `left:${Math.random() * 100}%;top:${Math.random() * 100}%;width:${size}px;height:${size}px;animation-duration:${1.5 + Math.random() * 3}s;animation-delay:-${Math.random() * 4}s`;
+    sky.append(star);
+}
+const comet = make("i", "comet");
+comet.addEventListener("animationiteration", () => (comet.style.top = `${8 + Math.random() * 50}%`)); // new path each pass
+sky.append(comet);
+document.body.append(sky);
