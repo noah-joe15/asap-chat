@@ -15,7 +15,10 @@ service cloud.firestore {
           && request.resource.data.members.toSet() == resource.data.members.toSet()
           && request.resource.data.type == resource.data.type
           && request.resource.data.get('admin', '') == resource.data.get('admin', '')
-          && request.resource.data.get('inviteCode', '') == resource.data.get('inviteCode', ''))
+          && request.resource.data.get('inviteCode', '') == resource.data.get('inviteCode', '')
+          // in a group, only the admin changes the disappearing timer
+          && (resource.data.type != 'group' || resource.data.get('admin', '') == request.auth.uid
+              || request.resource.data.get('disappear', 0) == resource.data.get('disappear', 0)))
         ||
         // group admin: add or remove people and reset the link, but never leave without an admin
         (resource.data.type == 'group' && resource.data.get('admin', '') == request.auth.uid
@@ -44,7 +47,9 @@ service cloud.firestore {
             get(/databases/$(database)/documents/users/$(chat.members[0] == request.auth.uid ? chat.members[1] : chat.members[0])).data.get('blocked', []));
         }
         allow create: if isMember() && request.resource.data.senderId == request.auth.uid && notBlocked();
-        allow delete: if isMember() && resource.data.senderId == request.auth.uid;
+        // your own messages, or any message whose timer has run out
+        allow delete: if isMember() && (resource.data.senderId == request.auth.uid
+          || resource.data.get('expiresAt', 9999999999999) < request.time.toMillis());
         // reactions: a member may change only their own, and nothing else in the message
         allow update: if isMember()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])

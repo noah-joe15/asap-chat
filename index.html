@@ -240,6 +240,7 @@
                         class="chat-header-name"
                     ></div>
 
+                    <button id="timer-btn" class="icon-btn hidden" title="Disappearing messages" type="button"><i class="fa-solid fa-clock"></i></button>
                     <button id="block-btn" class="chip-btn hidden" type="button">Block</button>
                     <button id="add-member-btn" class="icon-btn hidden" title="Add members" type="button"><i class="fa-solid fa-user-plus"></i></button>
                     <button id="group-link-btn" class="icon-btn hidden" title="Group invite link" type="button"><i class="fa-solid fa-link"></i></button>
@@ -462,7 +463,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.8.0";
+const APP_VERSION = "4.9.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -764,7 +765,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>React to messages: hold a message and pick a reaction.</p>
+        <p>Disappearing messages: tap the clock at the top of a chat.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -1047,6 +1048,45 @@ messagesContainer.addEventListener("click", e => {
     const name = bubble.dataset.sender === "You" ? myName || "Me" : bubble.dataset.sender;
     composer.setReply({ id: bubble.dataset.msg, name, text: bubble.dataset.quote });
 });
+
+/* Disappearing messages: the timer applies to messages sent after it is set */
+const timers = [[0, "Off"], [3600, "1 hour"], [86400, "1 day"], [604800, "1 week"]];
+async function expiry(chatId) {
+    const seconds = (await getDoc(doc(db, "chats", chatId))).data()?.disappear;
+    return seconds ? { expiresAt: Date.now() + seconds * 1000 } : {};
+}
+// Removes an expired message from the database; if the rules refuse, it just stays hidden
+function discard(chatId, id) {
+    deleteDoc(doc(db, "chats", chatId, "messages", id)).catch(() => {});
+}
+setInterval(() => {
+    for (const bubble of messagesContainer.querySelectorAll("[data-expires]")) {
+        if (Number(bubble.dataset.expires) > Date.now()) continue;
+        discard(currentChatId, bubble.dataset.msg);
+        bubble.remove();
+    }
+}, 10000);
+
+document.getElementById("timer-btn").onclick = e => {
+    e.stopPropagation();
+    const chatId = currentChatId, now = chatData?.disappear || 0;
+    modalTitle.textContent = "Disappearing messages";
+    modalContent.innerHTML = timers.map(([seconds, label]) => `<label class="member-row"><input type="radio" name="timer" value="${seconds}" ${seconds === now ? "checked" : ""}> ${label}</label>`).join("")
+        + '<p class="text-white/70 text-sm">New messages are deleted after this time. People can still screenshot or copy them first.</p>';
+    modalSave.textContent = "Save";
+    modal.classList.remove("hidden");
+    modalSave.onclick = async () => {
+        const seconds = Number(modalContent.querySelector("input:checked")?.value || 0);
+        modal.classList.add("hidden");
+        if (seconds === now) return;
+        try {
+            await updateDoc(doc(db, "chats", chatId), { disappear: seconds });
+            await announce(chatId, { timer: timers.find(t => t[0] === seconds)[1] }, []);
+        } catch (error) {
+            alert("Could not change the timer: " + (error.code || error.message));
+        }
+    };
+};
 
 // React to a message; choosing the same emoji again takes it back
 messagesContainer.addEventListener("react", async e => {
@@ -1570,6 +1610,7 @@ async function openChat(
     const chatRef = doc(db, "chats", chatId);
     chatData = null;
     document.getElementById("block-btn").classList.add("hidden");
+    document.getElementById("timer-btn").classList.add("hidden");
     memberNames = []; memberList = []; memberKey = "";
     composer.clear();
     document.querySelector(".chat-header-info").classList.remove("is-group");
@@ -1663,6 +1704,8 @@ async function openChat(
         }
         loadMembers(chatData);
         applyBlocks();
+        document.getElementById("timer-btn").classList.toggle("hidden", chatData.type === "group" && chatData.admin !== currentUser.uid);
+        document.getElementById("timer-btn").classList.toggle("on", !!chatData.disappear);
         document.querySelector(".chat-header-info").classList.toggle("is-group", chatData.type === "group");
         groupLinkButton.classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
         document.getElementById("add-member-btn").classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
@@ -1720,13 +1763,16 @@ function renderMessage(
         msg.senderId ===
         currentUser.uid;
 
+    if (msg.expiresAt && msg.expiresAt <= Date.now()) return discard(currentChatId, docSnap.id);
+
     if (msg.type === "system") {
         const note = document.createElement("div");
         note.className = "system-note";
         note.dataset.msg = docSnap.id;
         const names = msg.addedNames || [];
         const mine = (msg.added || []).indexOf(currentUser.uid);
-        note.textContent = msg.removed ? `${isMe ? "You" : msg.senderName} removed ${msg.removed.join(", ")}`
+        note.textContent = msg.timer ? `${isMe ? "You" : msg.senderName} ${msg.timer === "Off" ? "turned off disappearing messages" : `set messages to disappear after ${msg.timer}`}`
+            : msg.removed ? `${isMe ? "You" : msg.senderName} removed ${msg.removed.join(", ")}`
             : msg.joined ? `${isMe ? "You" : msg.senderName} joined with the group link`
             : mine >= 0 ? `${msg.senderName} added you`
             : `${isMe ? "You" : msg.senderName} added ${names.join(", ")}`;
@@ -1831,6 +1877,7 @@ function renderMessage(
     bubble.hidden = myBlocked.has(msg.senderId);
     bubble.dataset.sender = isMe ? "You" : msg.senderName || "User";
     bubble.dataset.quote = msg.type === "voice" ? "Voice note" : (msg.text || "").slice(0, 120);
+    if (msg.expiresAt) { bubble.dataset.expires = msg.expiresAt; bubble.classList.add("timed"); }
     paintReactions(bubble, msg.reactions, currentUser.uid);
     messagesContainer.appendChild(bubble);
     if (msg.enc) reveal(bubble, msg);
@@ -1940,6 +1987,7 @@ sendBtn.addEventListener("click", e => {
             await addDoc(collection(db, "chats", chatId, "messages"), {
                 type: "text",
                 enc: await encryptFor(chatId, payload),
+                ...(await expiry(chatId)),
                 senderId: currentUser.uid,
                 senderName: userDoc.exists() ? userDoc.data().username : "User",
                 timestamp: serverTimestamp()
@@ -2105,7 +2153,7 @@ micBtn.addEventListener(
                                             type:
                                                 "voice",
 
-                                            enc: await encryptFor(chatId, reader.result),
+                                            enc: await encryptFor(chatId, reader.result), ...(await expiry(chatId)),
 
                                             senderId:
                                                 currentUser.uid,

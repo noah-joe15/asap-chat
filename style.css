@@ -285,3 +285,5 @@ i[class*=fa-]{font-style:normal}
 .reactions{clear:both;display:flex;flex-wrap:wrap;gap:4px;padding-top:6px}
 .reactions button{padding:1px 8px;border-radius:99px;background:#0006;font-size:13px;border:1px solid transparent}
 .reactions button.mine{border-color:#53d6ff}
+#timer-btn.on{color:#53d6ff}
+.msg-bubble.timed .msg-time::after{content:"  timed";opacity:.7}
