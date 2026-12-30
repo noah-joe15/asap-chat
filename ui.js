@@ -72,7 +72,7 @@ function openMenu(bubble, x, y) {
     const item = (name, label, run) => { const b = make("button", ""); b.innerHTML = `${icon(name)} ${label}`; b.onclick = e => { e.stopPropagation(); closeMenu(); run(); }; return b; };
     const items = [item("reply", "Reply", () => bubble.querySelector(".reply-btn").click())];
     const text = bubble.querySelector(".message-text");
-    if (text && !text.querySelector("audio")) items.push(item("copy", "Copy", () => {
+    if (text && !text.querySelector("audio, img, a")) items.push(item("copy", "Copy", () => {
         const copy = text.cloneNode(true);
         copy.querySelector(".quote")?.remove();
         navigator.clipboard.writeText(copy.textContent.trim()).catch(() => {});
@@ -244,7 +244,7 @@ if (touch) {
     // Tapping send must not close the keyboard
     // iPhones ignore preventDefault on pointerdown: cancel the touch itself and click on release,
     // so the keyboard stays open and the button does not move from under the finger
-    ["send-btn", "emoji-btn", "mic-btn"].forEach(id => {
+    ["send-btn", "emoji-btn", "mic-btn", "attach-btn"].forEach(id => {
         const button = $(id);
         let start = null;
         button.addEventListener("touchstart", e => { e.preventDefault(); start = e.touches[0]; }, { passive: false });

@@ -287,3 +287,9 @@ i[class*=fa-]{font-style:normal}
 .reactions button.mine{border-color:#53d6ff}
 #timer-btn.on{color:#53d6ff}
 .msg-bubble.timed .msg-time::after{content:"  timed";opacity:.7}
+.chat-photo{display:block;width:min(240px,60vw);max-height:300px;object-fit:cover;border-radius:8px;cursor:pointer}
+.chat-file{display:inline-block;text-decoration:underline;overflow-wrap:anywhere}
+.photo-viewer{position:fixed;inset:0;z-index:120;background:#000e;display:flex;align-items:center;justify-content:center;padding:12px}
+.photo-viewer img{max-width:100%;max-height:100%}
+.mic-btn.busy{opacity:.4;animation:beat 1s infinite}
+@media (max-width:380px){.voice-controls{gap:2px}.voice-controls .mic-btn{width:34px}}
