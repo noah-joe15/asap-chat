@@ -429,6 +429,7 @@ import { syncKeys, encrypt, decrypt } from "./crypto.js";
 import {
     initializeApp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeAppCheck, ReCaptchaV3Provider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app-check.js";
 
 import {
     getAuth,
@@ -457,7 +458,8 @@ import {
     increment,
     deleteDoc,
     arrayUnion,
-    arrayRemove
+    arrayRemove,
+    writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 
@@ -465,7 +467,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.0.0";
+const APP_VERSION = "5.1.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -478,6 +480,16 @@ const firebaseConfig = {
 
 
 const app = initializeApp(firebaseConfig);
+
+// App Check: proves to Firebase that requests come from this site (the site key is public)
+try {
+    initializeAppCheck(app, {
+        provider: new ReCaptchaV3Provider("6LfKz1QuAAAAAFzVYntQGBx8jnkQYtRsw-x8yLoG"),
+        isTokenAutoRefreshEnabled: true
+    });
+} catch (error) {
+    console.warn("App Check did not start:", error);
+}
 const auth = getAuth(app);
 const db = getFirestore(app);
 
@@ -767,7 +779,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Send photos and small files with the paperclip.</p>
+        <p>Added protection against spam and fake traffic.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -1055,6 +1067,29 @@ messagesContainer.addEventListener("click", e => {
     composer.setReply({ id: bubble.dataset.msg, name, text: bubble.dataset.quote });
 });
 
+/* Sending limit: each message is written together with a timestamp that the rules check */
+let lastPost = 0, postQueue = Promise.resolve();
+function postMessage(chatId, data) {
+    const job = postQueue.then(async () => {
+        await new Promise(done => setTimeout(done, Math.max(0, lastPost + 1100 - Date.now())));
+        const message = doc(collection(db, "chats", chatId, "messages"));
+        const batch = writeBatch(db);
+        batch.set(message, data);
+        batch.set(doc(db, "limits", currentUser.uid), { at: serverTimestamp(), id: message.id });
+        try {
+            await batch.commit();
+        } catch (error) {
+            if (error.code !== "permission-denied") throw error;
+            // rules from before the sending limit have no "limits" section
+            await setDoc(message, data);
+        } finally {
+            lastPost = Date.now();
+        }
+    });
+    postQueue = job.catch(() => {});
+    return job;
+}
+
 /* Photos and files travel inside the encrypted message, so they must stay small */
 function photoView(data) {
     const img = document.createElement("img");
@@ -1118,7 +1153,7 @@ attachInput.onchange = async () => {
         if (!isPhoto && file.size > 400000) throw new Error("Files can be up to 400 KB.");
         const data = isPhoto ? await shrinkPhoto(file) : await readFile(file);
         const me = await getDoc(doc(db, "users", currentUser.uid));
-        await addDoc(collection(db, "chats", chatId, "messages"), {
+        await postMessage(chatId, {
             type: isPhoto ? "image" : "file",
             enc: await encryptFor(chatId, JSON.stringify({ name: file.name.slice(0, 80), data })),
             ...(await expiry(chatId)),
@@ -1258,7 +1293,7 @@ document.querySelector(".chat-header-info").addEventListener("click", async e =>
 // A line in the chat saying who was added, plus an unread badge for them
 async function announce(groupId, extra, notify) {
     const me = (await getDoc(doc(db, "users", currentUser.uid))).data();
-    await addDoc(collection(db, "chats", groupId, "messages"),
+    await postMessage(groupId,
         { type: "system", senderId: currentUser.uid, senderName: me.username, timestamp: serverTimestamp(), ...extra });
     if (notify.length)
         await updateDoc(doc(db, "chats", groupId), Object.fromEntries(notify.map(id => [`unreadCounts.${id}`, increment(1)])));
@@ -2072,7 +2107,7 @@ sendBtn.addEventListener("click", e => {
     outbox = outbox.then(async () => {
         try {
             const userDoc = await getDoc(doc(db, "users", currentUser.uid));
-            await addDoc(collection(db, "chats", chatId, "messages"), {
+            await postMessage(chatId, {
                 type: "text",
                 enc: await encryptFor(chatId, payload),
                 ...(await expiry(chatId)),
@@ -2230,13 +2265,7 @@ micBtn.addEventListener(
                                             : "User";
 
 
-                                    await addDoc(
-                                        collection(
-                                            db,
-                                            "chats",
-                                            chatId,
-                                            "messages"
-                                        ),
+                                    await postMessage(chatId,
                                         {
                                             type:
                                                 "voice",
