@@ -460,7 +460,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "4.5.0";
+const APP_VERSION = "4.6.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -762,7 +762,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Keyboard fits your screen, sign-in no longer hangs, and the app updates itself.</p>
+        <p>Messages now send on the first tap.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -1832,186 +1832,51 @@ messageInput.addEventListener(
    SEND MESSAGE
 ========================================================= */
 
-sendBtn.addEventListener(
-    "click",
-    async e => {
+// The box empties on the first tap; messages are then sent one after another, in order
+let outbox = Promise.resolve();
 
-        e.preventDefault();
+sendBtn.addEventListener("click", e => {
+    e.preventDefault();
+    const text = messageInput.value.trim();
+    if (!text || !currentChatId) return;
+    if (!isOnline) return alert("You are offline.");
 
+    const chatId = currentChatId;
+    const payload = pack(text, composer.reply);
+    composer.clear();
 
-        const text =
-            messageInput.value.trim();
-
-
-        if (
-            !text ||
-            !currentChatId
-        )
-            return;
-
-
-        if (!isOnline) {
-
-            alert(
-                "You are offline."
-            );
-
-            return;
-
-        }
-
-
-        const chatId = currentChatId;
-
-        sendBtn.disabled =
-            true;
-
-
-        sendBtn.classList.add(
-            "sending"
-        );
-
-
+    outbox = outbox.then(async () => {
         try {
-
-            const userDoc =
-                await getDoc(
-                    doc(
-                        db,
-                        "users",
-                        currentUser.uid
-                    )
-                );
-
-
-            const senderName =
-                userDoc.exists()
-                    ? userDoc.data()
-                        .username
-                    : "User";
-
-
-            await addDoc(
-                collection(
-                    db,
-                    "chats",
-                    chatId,
-                    "messages"
-                ),
-                {
-                    type: "text",
-                    enc: await encryptFor(chatId, pack(text, composer.reply)),
-                    senderId:
-                        currentUser.uid,
-                    senderName:
-                        senderName,
-                    timestamp:
-                        serverTimestamp()
-                }
-            );
-
-
-            await updateDoc(
-                doc(
-                    db,
-                    "chats",
-                    chatId
-                ),
-                {
-                    [`typing.${currentUser.uid}`]:
-                        null
-                }
-            ).catch(
-                () => {}
-            );
-
-
-            const chatRef =
-                doc(
-                    db,
-                    "chats",
-                    chatId
-                );
-
-
-            const chatSnap =
-                await getDoc(
-                    chatRef
-                );
-
-
-            if (
-                chatSnap.exists()
-            ) {
-
-                const members =
-                    chatSnap.data()
-                        .members || [];
-
-
-                const updates = {};
-
-
-                members.forEach(
-                    uid => {
-
-                        if (
-                            uid !==
-                            currentUser.uid
-                        ) {
-
-                            updates[
-                                `unreadCounts.${uid}`
-                            ] =
-                                increment(1);
-
-                        }
-
-                    }
-                );
-
-
-                if (
-                    Object.keys(
-                        updates
-                    ).length
-                ) {
-
-                    await updateDoc(
-                        chatRef,
-                        updates
-                    );
-
-                }
-
+            const userDoc = await getDoc(doc(db, "users", currentUser.uid));
+            await addDoc(collection(db, "chats", chatId, "messages"), {
+                type: "text",
+                enc: await encryptFor(chatId, payload),
+                senderId: currentUser.uid,
+                senderName: userDoc.exists() ? userDoc.data().username : "User",
+                timestamp: serverTimestamp()
+            });
+        } catch (error) {
+            console.error(error);
+            // give the words back so nothing is lost
+            if (currentChatId === chatId) {
+                messageInput.value = [text, messageInput.value].filter(Boolean).join("\n");
+                composer.grow();
             }
-
-
-            composer.clear();
-            messageInput.focus();
-
-
-        } catch (e) {
-
-            console.error(e);
-
-            alert(
-                "Failed to send message. " + e.message
-            );
-
-        } finally {
-
-            sendBtn.disabled =
-                false;
-
-            sendBtn.classList.remove(
-                "sending"
-            );
-
+            alert("Failed to send message. " + error.message);
+            return;
         }
-
-    }
-);
+        // housekeeping must not make a sent message look failed
+        try {
+            const chatRef = doc(db, "chats", chatId);
+            await updateDoc(chatRef, { [`typing.${currentUser.uid}`]: null });
+            const members = (await getDoc(chatRef)).data().members || [];
+            const unread = Object.fromEntries(members.filter(uid => uid !== currentUser.uid).map(uid => [`unreadCounts.${uid}`, increment(1)]));
+            if (Object.keys(unread).length) await updateDoc(chatRef, unread);
+        } catch (error) {
+            console.warn(error);
+        }
+    });
+});
 
 
 /* =========================================================

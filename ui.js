@@ -219,7 +219,20 @@ if (touch) {
         if (!typable(document.activeElement)) { hide(); system = false; }
     }, 80));
     // Tapping send must not close the keyboard
-    ["send-btn", "emoji-bar"].forEach(id => $(id)?.addEventListener("pointerdown", e => e.preventDefault()));
+    // iPhones ignore preventDefault on pointerdown: cancel the touch itself and click on release,
+    // so the keyboard stays open and the button does not move from under the finger
+    ["send-btn", "emoji-btn", "mic-btn"].forEach(id => {
+        const button = $(id);
+        let start = null;
+        button.addEventListener("touchstart", e => { e.preventDefault(); start = e.touches[0]; }, { passive: false });
+        button.addEventListener("touchend", e => {
+            e.preventDefault();
+            const end = e.changedTouches[0];
+            if (start && Math.hypot(end.clientX - start.clientX, end.clientY - start.clientY) < 30) button.click();
+            start = null;
+        });
+        button.addEventListener("mousedown", e => e.preventDefault());
+    });
     document.querySelectorAll("textarea, input[type=text], input[type=search], input:not([type])").forEach(n => (n.inputMode = "none"));
 }
 

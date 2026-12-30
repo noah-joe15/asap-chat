@@ -1,5 +1,5 @@
 // Keeps the app inside the visible screen, and updates it automatically.
-export const VERSION = "4.5.0"; // keep the same as version.json
+export const VERSION = "4.6.0"; // keep the same as version.json
 const root = document.documentElement.style;
 
 // iPhones scroll and resize the page behind our back: follow the area you can really see
