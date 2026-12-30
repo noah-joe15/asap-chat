@@ -322,14 +322,7 @@
 
                     <!-- MESSAGE INPUT -->
 
-                    <input
-                        id="message-input"
-                        type="text"
-                        autocomplete="off"
-                        enterkeyhint="send"
-                        placeholder="Type a message..."
-                        class="message-input"
-                    >
+                    <textarea id="message-input" rows="1" autocomplete="off" placeholder="Type a message..." class="message-input"></textarea>
 
 
                     <!-- SEND -->
@@ -410,6 +403,7 @@
 
 <script type="module">
 
+import { pack, unpack, showText, setupComposer } from "./extras.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
 
 import {
@@ -450,7 +444,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "3.8.0";
+const APP_VERSION = "3.9.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -500,6 +494,7 @@ function ding() {
 }
 
 const unreadSeen = new Map();
+let chatListReady = false;
 
 
 /* =========================================================
@@ -751,7 +746,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Group admins can now add members directly.</p>
+        <p>New: reply to a message, @mention people, tap a group name to see members, and write longer messages.</p>
         <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("code-btn").onclick = () => showCode();
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
@@ -890,7 +885,11 @@ async function reveal(bubble, msg) {
             audio.className = "voice-note-player";
             audio.src = plain;
             box.replaceChildren(audio);
-        } else box.textContent = plain;
+        } else {
+            bubble.dataset.quote = unpack(plain).t.slice(0, 120);
+            await namesReady;
+            showText(box, plain, memberNames, myName, bubble);
+        }
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     } catch (e) {
         box.textContent = "🔒 This message can't be read on this device.";
@@ -981,26 +980,55 @@ logoutBtn.onclick = async () => {
    ENTER TO SEND
 ========================================================= */
 
-messageInput.addEventListener(
-    "keydown",
-    e => {
-
-        if (
-            e.key === "Enter" &&
-            !e.shiftKey
-        ) {
-
-            e.preventDefault();
-
-            sendBtn.click();
-
-        }
-
-    }
-);
 
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+
+/* Members, mentions and replies */
+let memberNames = [], myName = "", namesReady = Promise.resolve(), memberList = [], memberKey = "";
+
+function loadMembers(chat) {
+    const key = currentChatId + chat.members.join();
+    if (key === memberKey) return;
+    memberKey = key;
+    namesReady = Promise.all(chat.members.map(async id => ({ id, ...(await getDoc(doc(db, "users", id))).data() }))).then(list => {
+        memberList = list;
+        memberNames = list.map(u => u.username).filter(Boolean);
+        myName = list.find(u => u.id === currentUser.uid)?.username || "";
+    }).catch(() => {});
+}
+
+const composer = setupComposer(messageInput, sendBtn,
+    () => chatData?.type === "group" ? memberNames.filter(n => n !== myName) : []);
+
+messagesContainer.addEventListener("click", e => {
+    const bubble = e.target.closest(".reply-btn")?.closest(".msg-bubble");
+    if (!bubble) return;
+    const name = bubble.dataset.sender === "You" ? myName || "Me" : bubble.dataset.sender;
+    composer.setReply({ id: bubble.dataset.msg, name, text: bubble.dataset.quote });
+});
+
+// Tap the group name to see who is in it
+document.querySelector(".chat-header-info").addEventListener("click", async e => {
+    if (chatData?.type !== "group" || e.target.closest("button")) return;
+    const chat = chatData;
+    await namesReady;
+    modalTitle.textContent = `${chatHeaderName.textContent} · ${memberList.length} members`;
+    modalContent.innerHTML = memberList.map(u => `<div class="member-row"><span class="chat-avatar">${avatarHtml(u.photo, u.username || "?")}</span>
+        <span>${esc(u.username || "User")}${u.id === currentUser.uid ? " (you)" : ""}</span>${u.id === chat.admin ? '<small class="admin-tag">Admin</small>' : ""}</div>`).join("");
+    modalSave.textContent = "Close";
+    modalSave.onclick = () => modal.classList.add("hidden");
+    modal.classList.remove("hidden");
+});
+
+// A line in the chat saying who was added, plus an unread badge for them
+async function announce(groupId, extra, notify) {
+    const me = (await getDoc(doc(db, "users", currentUser.uid))).data();
+    await addDoc(collection(db, "chats", groupId, "messages"),
+        { type: "system", senderId: currentUser.uid, senderName: me.username, timestamp: serverTimestamp(), ...extra });
+    if (notify.length)
+        await updateDoc(doc(db, "chats", groupId), Object.fromEntries(notify.map(id => [`unreadCounts.${id}`, increment(1)])));
+}
 
 /* Profile pictures: cropped to a small square and saved on the user record */
 let pickedPhoto = null;
@@ -1062,6 +1090,7 @@ document.getElementById("emoji-bar").addEventListener("click", e => {
     if (e.target.tagName !== "BUTTON") return;
     messageInput.value += e.target.textContent;
     messageInput.focus();
+    composer.grow();
 });
 
 
@@ -1243,7 +1272,7 @@ function loadChats() {
                                 ] || 0;
 
 
-                            if (unreadSeen.has(docSnap.id) && unreadCount > unreadSeen.get(docSnap.id) && docSnap.id !== currentChatId) ding();
+                            if (chatListReady && unreadCount > (unreadSeen.get(docSnap.id) || 0) && docSnap.id !== currentChatId) ding();
                             unreadSeen.set(docSnap.id, unreadCount);
 
                             const div =
@@ -1319,6 +1348,7 @@ function loadChats() {
 
                 fragment.append(...await Promise.all(renderPromises));
                 chatsList.replaceChildren(fragment);
+                chatListReady = true;
                 document.getElementById("chat-search").dispatchEvent(new Event("input"));
 
             },
@@ -1371,7 +1401,7 @@ function closeChat() {
     unsubscribeMessages?.();
     unsubscribeTyping?.();
     currentChatId = chatData = null;
-    messageInput.value = "";
+    composer.clear();
     messageInput.blur();
     chatHeader.classList.add("hidden");
     inputArea.classList.remove("input-visible");
@@ -1438,6 +1468,9 @@ async function openChat(
 
     const chatRef = doc(db, "chats", chatId);
     chatData = null;
+    memberNames = []; memberList = []; memberKey = "";
+    composer.clear();
+    document.querySelector(".chat-header-info").classList.remove("is-group");
     document.getElementById("group-link-btn").classList.add("hidden");
     document.getElementById("add-member-btn").classList.add("hidden");
     typingIndicator.classList.add("hidden");
@@ -1518,6 +1551,8 @@ async function openChat(
     unsubscribeTyping = onSnapshot(chatRef, docSnap => {
         if (!docSnap.exists()) return;
         chatData = docSnap.data();
+        loadMembers(chatData);
+        document.querySelector(".chat-header-info").classList.toggle("is-group", chatData.type === "group");
         groupLinkButton.classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
         document.getElementById("add-member-btn").classList.toggle("hidden", !(chatData.type === "group" && chatData.admin === currentUser.uid));
         paintTicks();
@@ -1573,6 +1608,19 @@ function renderMessage(
     const isMe =
         msg.senderId ===
         currentUser.uid;
+
+    if (msg.type === "system") {
+        const note = document.createElement("div");
+        note.className = "system-note";
+        note.dataset.msg = docSnap.id;
+        const names = msg.addedNames || [];
+        const mine = (msg.added || []).indexOf(currentUser.uid);
+        note.textContent = msg.joined ? `${isMe ? "You" : msg.senderName} joined with the group link`
+            : mine >= 0 ? `${msg.senderName} added you`
+            : `${isMe ? "You" : msg.senderName} added ${names.join(", ")}`;
+        messagesContainer.appendChild(note);
+        return;
+    }
 
 
     const bubble =
@@ -1656,6 +1704,7 @@ function renderMessage(
     bubble.innerHTML = `
 
         ${deleteBtn}
+        <button class="reply-btn" type="button" title="Reply"><i class="fa-solid fa-reply"></i></button>
 
         ${contentHtml}
 
@@ -1666,6 +1715,8 @@ function renderMessage(
     `;
 
 
+    bubble.dataset.sender = isMe ? "You" : msg.senderName || "User";
+    bubble.dataset.quote = msg.type === "voice" ? "🎤 Voice note" : (msg.text || "").slice(0, 120);
     messagesContainer.appendChild(bubble);
     if (msg.enc) reveal(bubble, msg);
 
@@ -1823,7 +1874,7 @@ sendBtn.addEventListener(
                 ),
                 {
                     type: "text",
-                    enc: await encryptFor(chatId, text),
+                    enc: await encryptFor(chatId, pack(text, composer.reply)),
                     senderId:
                         currentUser.uid,
                     senderName:
@@ -1910,10 +1961,7 @@ sendBtn.addEventListener(
             }
 
 
-            messageInput.value =
-                "";
-
-
+            composer.clear();
             messageInput.focus();
 
 
@@ -2330,6 +2378,8 @@ document.getElementById("add-member-btn").onclick = () => {
             }
             modal.classList.add("hidden");
             await updateDoc(doc(db, "chats", groupId), { members: arrayUnion(...fresh) });
+            const addedNames = await Promise.all(fresh.map(async id => (await getDoc(doc(db, "users", id))).data().username));
+            await announce(groupId, { added: fresh, addedNames }, fresh).catch(e => console.warn(e));
             alert(fresh.length === 1 ? "Member added." : `${fresh.length} members added.`);
         } catch (e) {
             alert("Could not add: " + (e.code || e.message));
@@ -2349,6 +2399,7 @@ async function acceptGroupInvite() {
         await keysReady; // members need a key before others can write to them
         const ref = doc(db, "chats", groupId);
         await updateDoc(ref, { members: arrayUnion(currentUser.uid) });
+        await announce(groupId, { joined: true }, []).catch(e => console.warn(e));
         const group = await getDoc(ref);
         openChat(groupId, group.data().name);
         closeSidebar();

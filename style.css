@@ -118,3 +118,26 @@ button:active{transform:scale(.94)}
 .chat-header-info .chat-header-name{flex:1}
 .login-code{font:700 22px ui-monospace,monospace;letter-spacing:2px;text-align:center;margin:8px 0 12px;user-select:all}
 .member-row{display:flex;align-items:center;gap:10px;padding:8px 4px}
+textarea.message-input{resize:none;line-height:1.4;border-radius:20px;max-height:130px;font:inherit;font-size:16px;overflow-y:auto}
+.voice-controls{align-items:flex-end}
+.message-text{white-space:pre-wrap}
+.msg-bubble.received{padding-right:40px;min-width:120px}
+.reply-btn{position:absolute;top:2px;right:4px;width:32px;height:32px;opacity:.65;font-size:12px}
+.sent .reply-btn{right:36px}
+.msg-bubble.sent{padding-right:72px}
+.system-note{align-self:center;flex:none;background:#0c0f1acc;border-radius:99px;padding:5px 14px;font-size:12px;text-align:center}
+.quote{border-left:3px solid #53d6ff;background:#0004;border-radius:8px;padding:5px 8px;margin-bottom:4px;font-size:12px;cursor:pointer;min-width:0}
+.quote b{display:block;color:#8fd8ff}
+.quote span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.reply-preview{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.reply-preview .quote{flex:1}
+.reply-preview button{padding:8px}
+.mention-list{max-height:140px;overflow-y:auto;background:#111524;border-radius:12px;margin-bottom:6px}
+.mention-list button{display:block;width:100%;text-align:left;padding:9px 14px}
+.mention{color:#53d6ff;font-weight:700}
+.mentions-me{outline:2px solid #ffd166}
+.flash{filter:brightness(1.8)}
+.chat-header-info.is-group{cursor:pointer}
+.is-group .chat-header-name::after{content:"Tap for members · encrypted"}
+.member-row .chat-avatar{width:36px;height:36px}
+.admin-tag{margin-left:auto;color:#8fe3c0}
