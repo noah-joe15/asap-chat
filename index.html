@@ -28,7 +28,7 @@
     <!-- Main CSS -->
     <link rel="stylesheet" href="style.css">
     <script>
-        try { if (localStorage.getItem("session")) document.documentElement.classList.add("signed-in"); } catch (e) {}
+        try { if (localStorage.getItem("session")) document.documentElement.classList.add("signed-in", "returning"); } catch (e) {}
     </script>
 </head>
 
@@ -449,6 +449,10 @@ import {
 
 import {
     getFirestore,
+    initializeFirestore,
+    persistentLocalCache,
+    persistentMultipleTabManager,
+    getDocFromCache,
     collection,
     doc,
     setDoc,
@@ -473,7 +477,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.4.0";
+const APP_VERSION = "5.5.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -497,7 +501,15 @@ try {
     console.warn("App Check did not start:", error);
 }
 const auth = getAuth(app);
-const db = getFirestore(app);
+// The engine against delays: keep a copy of the data on this device, show it at once,
+// then let the server bring whatever changed
+let db;
+try {
+    db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+} catch (error) {
+    console.warn("On-device cache unavailable:", error);
+    db = getFirestore(app);
+}
 
 
 /* =========================================================
@@ -780,13 +792,13 @@ window.addEventListener(
    AUTH
 ========================================================= */
 
-window.addEventListener("appReady", () => {
+function startApp() {
 
     // A red dot marks an update that has not been opened yet
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Refreshing now takes you straight back to your chats.</p>
+        <p>Chats now appear much faster after a refresh.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -803,7 +815,7 @@ window.addEventListener("appReady", () => {
         }
     });
 
-});
+}
 
 
 function enterApp(user) {
@@ -1055,6 +1067,7 @@ logoutBtn.onclick = async () => {
     const savedCode = localStorage.getItem(`code:${auth.currentUser?.uid}`);
     if (savedCode && !confirm(`To sign in again you need your name and this code: ${savedCode}. Log out?`)) return;
     localStorage.removeItem(`code:${auth.currentUser?.uid}`);
+    localStorage.removeItem(`chatList:${auth.currentUser?.uid}`);
 
     await signOut(auth);
 
@@ -1491,6 +1504,18 @@ function getSmartTime(timestamp) {
    LOAD CHATS
 ========================================================= */
 
+// Answer from the device when possible and refresh that copy quietly
+async function quickDoc(ref) {
+    try {
+        const saved = await getDocFromCache(ref);
+        if (saved.exists()) {
+            getDoc(ref).catch(() => {});
+            return saved;
+        }
+    } catch {}
+    return getDoc(ref);
+}
+
 function loadChats() {
 
     if (unsubscribeChats) {
@@ -1516,6 +1541,9 @@ function loadChats() {
         onSnapshot(
             q,
             async snapshot => {
+
+                // an empty copy on the device does not mean there are no chats
+                if (snapshot.empty && snapshot.metadata?.fromCache && navigator.onLine) return;
 
                 const fragment = document.createDocumentFragment();
 
@@ -1571,7 +1599,7 @@ function loadChats() {
                                 if (otherUserId) {
 
                                     const userDoc =
-                                        await getDoc(
+                                        await quickDoc(
                                             doc(
                                                 db,
                                                 "users",
@@ -1695,6 +1723,7 @@ function loadChats() {
 
                 fragment.append(...await Promise.all(renderPromises));
                 chatsList.replaceChildren(fragment);
+                try { localStorage.setItem(`chatList:${currentUser.uid}`, chatsList.innerHTML); } catch {}
                 chatListReady = true;
                 document.getElementById("chat-search").dispatchEvent(new Event("input"));
 
@@ -2820,6 +2849,12 @@ function showModal(
         };
 
 }
+
+
+// the chat list from last time is painted immediately, then replaced by the live one
+const signedInAs = localStorage.getItem("session");
+if (signedInAs) chatsList.innerHTML = localStorage.getItem(`chatList:${signedInAs}`) || "";
+startApp();
 
 </script>
 
