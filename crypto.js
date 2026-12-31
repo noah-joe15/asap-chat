@@ -3,7 +3,8 @@
 // which is then locked separately for each member of the chat.
 const curve = { name: "ECDH", namedCurve: "P-256" };
 const b64 = buf => { let s = ""; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s); };
-const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+// a plain loop: many times faster than Uint8Array.from on photo-sized data
+const unb64 = s => { const text = atob(s), out = new Uint8Array(text.length); for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i); return out; };
 
 // Safari can leave the database waiting forever, so give up after a few seconds and retry once
 function store(mode, run) {
@@ -66,7 +67,16 @@ export async function syncKeys(uid, code, backup) {
     return { keys, newBackup };
 }
 
-async function sharedKey(privateKey, publicJwk) {
+// working out the shared key is slow, so each one is done once
+const shared = new WeakMap();
+function sharedKey(privateKey, publicJwk) {
+    if (!shared.has(privateKey)) shared.set(privateKey, new Map());
+    const known = shared.get(privateKey);
+    if (!known.has(publicJwk)) known.set(publicJwk, deriveShared(privateKey, publicJwk));
+    return known.get(publicJwk);
+}
+
+async function deriveShared(privateKey, publicJwk) {
     const publicKey = await crypto.subtle.importKey("jwk", JSON.parse(publicJwk), curve, false, []);
     return crypto.subtle.deriveKey({ name: "ECDH", public: publicKey }, privateKey,
         { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);

@@ -139,11 +139,14 @@ export function startSolarSystem() {
         renderer.render(scene, camera);
     }
 
+    const phone = matchMedia("(pointer: coarse)");
     const still = matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0, last = 0, clock = 0;
     function loop(now) {
         frame = requestAnimationFrame(loop);
-        if (now - last < 33) return; // 30 frames a second saves battery
+        // on phones the planets rest while a chat is open, to keep it responsive
+        if (phone.matches && document.getElementById("input-area").classList.contains("input-visible")) return;
+        if (now - last < (phone.matches ? 66 : 33)) return; // 30 frames a second saves battery
         if (!still.matches) clock += Math.min(now - last, 100) / 1000;
         last = now;
         draw(clock);

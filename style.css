@@ -293,3 +293,13 @@ i[class*=fa-]{font-style:normal}
 .photo-viewer img{max-width:100%;max-height:100%}
 .mic-btn.busy{opacity:.4;animation:beat 1s infinite}
 @media (max-width:380px){.voice-controls{gap:2px}.voice-controls .mic-btn{width:34px}}
+.photo-wait{display:flex!important;align-items:center;justify-content:center;width:min(240px,60vw);height:180px;background:#0004;border-radius:8px}
+.chat-photo{min-height:120px}
+/* phones: frosted glass and dozens of glowing stars are too heavy to redraw constantly */
+@media (pointer:coarse){
+  *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+  .star:nth-child(n+19){display:none}
+  .star{box-shadow:none}
+  .app-screen:has(.input-visible)~.sky .star,body:has(.input-visible) .star{animation:none;opacity:.6}
+  body:has(.input-visible) .comet{display:none}
+}

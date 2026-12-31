@@ -467,7 +467,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.1.0";
+const APP_VERSION = "5.2.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -779,7 +779,7 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Added protection against spam and fake traffic.</p>
+        <p>Chats with many photos are much smoother on phones.</p>
         <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
     document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
@@ -922,10 +922,34 @@ async function encryptFor(chatId, text) {
     return encrypt(mine, recipients, text);
 }
 
-async function reveal(bubble, msg) {
+// Photos, files and voice notes are unlocked only when they are about to be seen, one at a time
+let mediaQueue = Promise.resolve();
+const waiting = new WeakMap();
+const nearView = new IntersectionObserver(entries => entries.forEach(entry => {
+    if (!entry.isIntersecting || !waiting.has(entry.target)) return;
+    const msg = waiting.get(entry.target), bubble = entry.target;
+    nearView.unobserve(bubble);
+    mediaQueue = mediaQueue.then(async () => {
+        if (!bubble.isConnected) return;
+        await revealNow(bubble, msg);
+        await new Promise(done => setTimeout(done, 30)); // let taps and scrolling through
+    }).catch(console.warn);
+}), { rootMargin: "300px" });
+
+function reveal(bubble, msg) {
+    if (msg.type === "text") return revealNow(bubble, msg);
+    bubble.dataset.quote = msg.type === "image" ? "Photo" : msg.type === "voice" ? "Voice note" : "File";
+    if (msg.type === "image") bubble.querySelector(".secret").classList.add("photo-wait");
+    waiting.set(bubble, msg);
+    nearView.observe(bubble);
+}
+
+async function revealNow(bubble, msg) {
     const box = bubble.querySelector(".secret");
     try {
         const plain = await decrypt(await keysReady, currentUser.uid, msg.enc);
+        const atBottom = messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight < 120;
+        box.classList.remove("photo-wait");
         if (msg.type === "image" || msg.type === "file") {
             const { name, data } = JSON.parse(plain);
             bubble.dataset.quote = msg.type === "image" ? "Photo" : `File: ${name}`;
@@ -941,8 +965,9 @@ async function reveal(bubble, msg) {
             await namesReady;
             showText(box, plain, memberNames, myName, bubble);
         }
-        messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        if (atBottom) messagesContainer.scrollTop = messagesContainer.scrollHeight;
     } catch (e) {
+        box.classList.remove("photo-wait");
         box.textContent = "This message can't be read on this device.";
     }
 }
@@ -1091,12 +1116,17 @@ function postMessage(chatId, data) {
 }
 
 /* Photos and files travel inside the encrypted message, so they must stay small */
+const photoUrls = [];
 function photoView(data) {
     const img = document.createElement("img");
     img.className = "chat-photo";
     img.alt = "Photo";
-    if (data.startsWith("data:image/jpeg;base64,")) img.src = data;
-    img.onload = () => (messagesContainer.scrollTop = messagesContainer.scrollHeight);
+    img.decoding = "async";
+    if (data.startsWith("data:image/jpeg;base64,"))
+        fetch(data).then(r => r.blob()).then(blob => {
+            img.src = URL.createObjectURL(blob);
+            photoUrls.push(img.src);
+        });
     img.onclick = () => {
         const viewer = document.createElement("div");
         viewer.className = "photo-viewer";
@@ -1665,6 +1695,7 @@ function closeChat() {
     unsubscribeMessages?.();
     unsubscribeTyping?.();
     currentChatId = chatData = null;
+    photoUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
     composer.clear();
     messageInput.blur();
     chatHeader.classList.add("hidden");
