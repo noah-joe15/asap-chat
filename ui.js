@@ -116,6 +116,8 @@ box.addEventListener("scroll", closeMenu);
 
 /* ---------- in-app cyberpunk keyboard (touch screens) ---------- */
 const touch = matchMedia("(pointer: coarse)").matches;
+const own = () => localStorage.getItem("keyboard") !== "system";
+const buzz = () => { if (localStorage.getItem("vibrate") !== "off") navigator.vibrate?.(8); };
 let target = null, shift = false, symbols = false, system = false, repeat = null;
 const kb = make("div", "cyber-kb hidden");
 document.body.append(kb);
@@ -168,6 +170,7 @@ function show(input, emoji = false) {
     place();
     kb.classList.remove("hidden");
     draw(); fit();
+    [50, 300, 700].forEach(ms => setTimeout(() => scrollTo(0, 0), ms));
 }
 function hide() { kb.classList.add("hidden"); fit(); }
 $("emoji-btn").addEventListener("pointerdown", e => e.preventDefault());
@@ -204,40 +207,78 @@ function press_(k) {
         return target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     } else {
         insert(k === "space" ? " " : shift && k.length === 1 ? k.toUpperCase() : k);
-        if (shift && target.id !== "code-input") shift = false; else return;
+        if (shift && target.id !== "code-input") { shift = false; relabel(); }
+        return;
     }
+    if (k === "⇧") return relabel();
     draw(); fit();
 }
-// A key acts when the finger lifts from the same key it touched, so no tap can fall
-// through to another key, and scrolling the emoji list does not type anything
+function relabel() {
+    for (const b of kb.querySelectorAll(".kb-key")) {
+        const k = b.dataset.k;
+        if (k.length === 1 && /[a-z]/.test(k)) b.textContent = shift ? k.toUpperCase() : k;
+        if (k === "⇧") b.classList.toggle("on", shift);
+    }
+}
+// Keys act on release, like a phone keyboard: slide to correct a slip, and a second thumb
+// landing first types the first letter, so fast typing loses nothing
+const pop = make("div", "kb-pop hidden");
+document.body.append(pop);
 let down = null;
-const release = () => { clearTimeout(repeat); down?.el.classList.remove("down"); down = null; };
+const letterKey = el => el && !el.closest(".emoji-grid") && el.dataset.k.length === 1 && !"⇧⌫⏎▼".includes(el.dataset.k);
+function highlight(el) {
+    down?.el.classList.remove("down");
+    el?.classList.add("down");
+    pop.classList.toggle("hidden", !letterKey(el));
+    if (!letterKey(el)) return;
+    const r = el.getBoundingClientRect();
+    pop.textContent = el.textContent;
+    pop.style.left = `${r.left + r.width / 2}px`;
+    pop.style.top = `${r.top - 6}px`;
+}
+function release() {
+    clearTimeout(repeat);
+    highlight(null);
+    down = null;
+}
+function commit() {
+    const tap = down;
+    release();
+    if (tap && !tap.repeated) press_(tap.el.dataset.k);
+}
 kb.addEventListener("pointerdown", e => {
     e.stopPropagation();
-    if (!e.target.closest(".emoji-grid")) e.preventDefault();
+    const emoji = !!e.target.closest(".emoji-grid");
+    if (!emoji) e.preventDefault();
     const el = e.target.closest(".kb-key");
     if (!el) return;
-    release();
-    down = { el, x: e.clientX, y: e.clientY, repeated: false };
-    el.classList.add("down");
+    if (down) commit();
+    highlight(el);
+    down = { el, id: e.pointerId, x: e.clientX, y: e.clientY, emoji, repeated: false };
+    buzz();
     if (el.dataset.k === "⌫") repeat = setTimeout(function again() { if (!down) return; down.repeated = true; erase(); repeat = setTimeout(again, 70); }, 400);
+});
+kb.addEventListener("pointermove", e => {
+    if (!down || down.id !== e.pointerId || down.emoji || down.el.dataset.k === "⌫") return;
+    const el = document.elementFromPoint(e.clientX, e.clientY)?.closest(".cyber-kb .kb-key");
+    if (!el || el === down.el) return;
+    highlight(el);
+    down.el = el;
 });
 kb.addEventListener("pointerup", e => {
     e.preventDefault();
-    const tap = down;
-    release();
-    if (!tap || tap.repeated || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 24) return;
-    navigator.vibrate?.(8);
-    press_(tap.el.dataset.k);
+    if (!down || down.id !== e.pointerId) return;
+    if (down.emoji && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 16) return release(); // was scrolling
+    commit();
 });
 kb.addEventListener("pointercancel", release);
 kb.addEventListener("mousedown", e => e.preventDefault()); // keep the cursor in the text box
 kb.addEventListener("click", e => e.stopPropagation());
 if (touch) {
-    const prepare = e => { if (!system && typable(e.target)) e.target.inputMode = "none"; };
+    const prepare = e => { if (typable(e.target)) e.target.inputMode = !system && own() ? "none" : "text"; };
     document.addEventListener("pointerdown", prepare, true);
     document.addEventListener("touchstart", prepare, { capture: true, passive: true });
-    document.addEventListener("focusin", e => { if (typable(e.target) && !system) { e.target.inputMode = "none"; show(e.target); } });
+    document.addEventListener("focusin", e => { if (typable(e.target) && !system && own()) { e.target.inputMode = "none"; show(e.target); } });
     document.addEventListener("focusout", () => setTimeout(() => {
         if (!typable(document.activeElement)) { hide(); system = false; }
     }, 80));
@@ -354,3 +395,5 @@ async function syncSolar() {
 }
 export function toggleSolar() { localStorage.setItem("solar", solarOn() ? "off" : "on"); syncSolar(); }
 setTimeout(syncSolar, 1200);
+
+window.visualViewport?.addEventListener("scroll", () => { if (document.body.classList.contains("kb-open")) scrollTo(0, 0); });

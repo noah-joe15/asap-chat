@@ -139,6 +139,8 @@
 
             <button id="fonts-top" class="icon-btn" title="Fonts and style" type="button"><i class="fa-solid fa-font"></i></button>
 
+            <button id="settings-btn" class="icon-btn" title="Settings" type="button"><i class="fa-solid fa-gear"></i></button>
+
             <button id="invite-btn" class="icon-btn" title="Invite with a link"><i class="fa-solid fa-link"></i></button>
 
             <button
@@ -422,6 +424,7 @@
 
 import { pack, unpack, showText, setupComposer } from "./extras.js";
 import "./icons.js";
+import { openSettings } from "./settings.js";
 import "./stability.js";
 import { paintReactions, openFontStudio, solarOn, toggleSolar } from "./ui.js";
 import { syncKeys, encrypt, decrypt } from "./crypto.js";
@@ -467,7 +470,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.2.0";
+const APP_VERSION = "5.3.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -508,6 +511,7 @@ function unlockAudio() { // browsers only allow sound after a tap or key press
 ["pointerdown", "keydown"].forEach(t => document.addEventListener(t, unlockAudio));
 
 function ding() {
+    if (localStorage.getItem("sound") === "off") return;
     if (!audioCtx || Date.now() - lastDing < 600) return;
     lastDing = Date.now();
     const limiter = audioCtx.createDynamicsCompressor();
@@ -779,11 +783,8 @@ window.addEventListener("appReady", () => {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Chats with many photos are much smoother on phones.</p>
-        <button id="font-btn" class="update-btn">Fonts &amp; style</button> <button id="solar-btn" class="update-btn">Solar system: ${solarOn() ? "on" : "off"}</button> <button id="code-btn" class="update-btn">My login code</button> <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
-    document.getElementById("font-btn").onclick = () => { updateBanner.classList.remove("show"); openFontStudio(); };
-    document.getElementById("solar-btn").onclick = e => { toggleSolar(); e.target.textContent = `Solar system: ${solarOn() ? "on" : "off"}`; };
-    document.getElementById("code-btn").onclick = () => showCode();
+        <p>A settings page (gear button), online and last seen, and a better keyboard.</p>
+        <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
 
@@ -802,6 +803,7 @@ window.addEventListener("appReady", () => {
 
 
 function enterApp(user) {
+    setTimeout(() => beat(true), 500);
     keysReady = setupAccount(user);
     keysReady.catch(e => alert("Encryption could not start: " + e.message));
     const cached = localStorage.getItem(`photo:${user.uid}`);
@@ -1200,6 +1202,49 @@ attachInput.onchange = async () => {
         button.disabled = false;
         button.classList.remove("busy");
     }
+};
+
+/* Online and last seen. A heartbeat says "still here"; hiding the app says goodbye. */
+function beat(online) {
+    if (!currentUser) return;
+    const show = localStorage.getItem("showSeen") !== "off";
+    updateDoc(doc(db, "users", currentUser.uid), show ? { online, lastSeen: serverTimestamp() } : { online: false, lastSeen: null }).catch(() => {});
+}
+setInterval(() => { if (document.visibilityState === "visible") beat(true); }, 60000);
+document.addEventListener("visibilitychange", () => beat(document.visibilityState === "visible"));
+addEventListener("pagehide", () => beat(false));
+
+let unsubscribeSeen = null, seenPerson = null;
+function presenceText() {
+    const when = seenPerson?.lastSeen?.toMillis?.();
+    if (!when || myBlocked.has(seenPerson.id) || seenPerson.blocked?.includes(currentUser.uid)) return "";
+    if (seenPerson.online && Date.now() - when < 150000) return "Online";
+    const date = new Date(when), today = date.toDateString() === new Date().toDateString();
+    const time = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return `Last seen ${today ? "today" : date.toLocaleDateString([], { day: "numeric", month: "short" })} at ${time}`;
+}
+function paintPresence() {
+    const text = presenceText();
+    if (text) chatHeaderName.dataset.status = text;
+    else delete chatHeaderName.dataset.status;
+}
+function watchPresence(uid) {
+    unsubscribeSeen?.();
+    unsubscribeSeen = seenPerson = null;
+    delete chatHeaderName.dataset.status;
+    if (uid) unsubscribeSeen = onSnapshot(doc(db, "users", uid), d => { seenPerson = { id: uid, ...d.data() }; paintPresence(); });
+}
+setInterval(paintPresence, 30000);
+
+document.getElementById("settings-btn").onclick = e => {
+    e.stopPropagation();
+    openSettings({
+        version: APP_VERSION,
+        showCode: () => showCode(),
+        presenceChanged: () => beat(true),
+        unblock: id => updateDoc(doc(db, "users", currentUser.uid), { blocked: arrayRemove(id) }),
+        blockedPeople: () => Promise.all([...myBlocked].map(async id => ({ id, name: (await getDoc(doc(db, "users", id))).data()?.username || "User" })))
+    });
 };
 
 /* Disappearing messages: the timer applies to messages sent after it is set */
@@ -1696,6 +1741,7 @@ function closeChat() {
     unsubscribeTyping?.();
     currentChatId = chatData = null;
     photoUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
+    watchPresence(null);
     composer.clear();
     messageInput.blur();
     chatHeader.classList.add("hidden");
@@ -1773,6 +1819,7 @@ async function openChat(
     typingIndicator.classList.add("hidden");
     clearTimeout(typingTimer);
     markRead();
+    watchPresence(chatId.includes("_") ? chatId.split("_").find(id => id !== currentUser.uid) : null);
 
     const headerAvatar = document.querySelector(".chat-header-avatar");
     headerAvatar.innerHTML = avatarHtml(null, name);
