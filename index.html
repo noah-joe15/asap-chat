@@ -453,6 +453,7 @@ import {
     persistentLocalCache,
     persistentMultipleTabManager,
     getDocFromCache,
+    limit,
     collection,
     doc,
     setDoc,
@@ -477,7 +478,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.5.0";
+const APP_VERSION = "5.6.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -798,7 +799,7 @@ function startApp() {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Chats now appear much faster after a refresh.</p>
+        <p>Newest chats are now on top, and the typing cursor stays in the box.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -1133,6 +1134,7 @@ function postMessage(chatId, data) {
         } finally {
             lastPost = Date.now();
         }
+        updateDoc(doc(db, "chats", chatId), { lastAt: serverTimestamp() }).catch(console.warn);
     });
     postQueue = job.catch(() => {});
     return job;
@@ -1516,6 +1518,29 @@ async function quickDoc(ref) {
     return getDoc(ref);
 }
 
+const lastSeenAt = new Map();
+let listRender = 0;
+async function lastActivity(chatId, data) {
+    const stamp = data.lastAt?.toMillis?.();
+    if (stamp) return stamp;
+    if (!lastSeenAt.has(chatId)) { // older chats: look up their newest message once
+        try {
+            const newest = await getDocs(query(collection(db, "chats", chatId, "messages"), orderBy("timestamp", "desc"), limit(1)));
+            lastSeenAt.set(chatId, newest.docs[0]?.data().timestamp?.toMillis?.() || data.createdAt?.toMillis?.() || 0);
+        } catch {
+            return data.createdAt?.toMillis?.() || 0;
+        }
+    }
+    return lastSeenAt.get(chatId);
+}
+// Like WhatsApp: a time for today, "Yesterday", otherwise the date
+function listTime(at) {
+    if (!at) return "";
+    const date = new Date(at), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
+    if (days <= 0) return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return days === 1 ? "Yesterday" : date.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+
 function loadChats() {
 
     if (unsubscribeChats) {
@@ -1545,6 +1570,7 @@ function loadChats() {
                 // an empty copy on the device does not mean there are no chats
                 if (snapshot.empty && snapshot.metadata?.fromCache && navigator.onLine) return;
 
+                const render = ++listRender;
                 const fragment = document.createDocumentFragment();
 
                 knownUsers = [];
@@ -1568,7 +1594,9 @@ function loadChats() {
                         async docSnap => {
 
                             const data =
-                                docSnap.data();
+                                docSnap.data({ serverTimestamps: "estimate" });
+
+                            const at = await lastActivity(docSnap.id, data);
 
                             let photo = null;
 
@@ -1673,6 +1701,7 @@ function loadChats() {
 
                                 <div class="chat-item-details">
 
+                                    <time class="chat-when">${listTime(at)}</time>
                                     <div class="chat-name">
                                         ${esc(displayName)}
                                     </div>
@@ -1715,13 +1744,16 @@ function loadChats() {
                             };
 
 
+                            div.dataset.at = at;
                             return div;
 
                         }
                     );
 
 
-                fragment.append(...await Promise.all(renderPromises));
+                const items = await Promise.all(renderPromises);
+                if (render !== listRender) return; // a newer update is already on its way
+                fragment.append(...items.sort((a, b) => b.dataset.at - a.dataset.at));
                 chatsList.replaceChildren(fragment);
                 try { localStorage.setItem(`chatList:${currentUser.uid}`, chatsList.innerHTML); } catch {}
                 chatListReady = true;

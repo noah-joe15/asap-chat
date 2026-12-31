@@ -282,6 +282,20 @@ if (touch) {
     document.addEventListener("focusout", () => setTimeout(() => {
         if (!typable(document.activeElement)) { hide(); system = false; }
     }, 80));
+    // Open the keyboard first and focus afterwards, without letting the phone scroll the page.
+    // Otherwise iPhones draw the cursor where the box used to be.
+    const field = $("message-input");
+    field.addEventListener("touchstart", e => { if (!system && own() && document.activeElement !== field) e.preventDefault(); }, { passive: false });
+    field.addEventListener("touchend", e => {
+        if (system || !own() || document.activeElement === field) return;
+        e.preventDefault();
+        field.inputMode = "none";
+        show(field);
+        requestAnimationFrame(() => {
+            field.focus({ preventScroll: true });
+            field.setSelectionRange(field.value.length, field.value.length);
+        });
+    });
     // Tapping send must not close the keyboard
     // iPhones ignore preventDefault on pointerdown: cancel the touch itself and click on release,
     // so the keyboard stays open and the button does not move from under the finger

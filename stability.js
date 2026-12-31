@@ -1,12 +1,15 @@
 // Keeps the app inside the visible screen, and updates it automatically.
-export const VERSION = "5.5.0"; // keep the same as version.json
+export const VERSION = "5.6.0"; // keep the same as version.json
 const root = document.documentElement.style;
 
 // iPhones scroll and resize the page behind our back: follow the area you can really see
 function fitScreen() {
     const view = window.visualViewport;
-    root.setProperty("--vvh", `${Math.round(view?.height || innerHeight)}px`);
-    root.setProperty("--vvt", `${Math.round(view?.offsetTop || 0)}px`);
+    // only the phone's own keyboard shrinks the screen; otherwise use all of it
+    const covered = view && innerHeight - view.height > 150;
+    root.setProperty("--vvh", covered ? `${Math.round(view.height)}px` : "100dvh");
+    root.setProperty("--vvt", covered ? `${Math.round(view.offsetTop)}px` : "0px");
+    if (!covered && (scrollY || document.body.scrollTop)) { scrollTo(0, 0); document.body.scrollTop = 0; }
 }
 ["resize", "scroll"].forEach(t => window.visualViewport?.addEventListener(t, fitScreen));
 ["resize", "orientationchange", "pageshow", "focusin", "focusout"].forEach(t => addEventListener(t, () => setTimeout(fitScreen, 50)));
