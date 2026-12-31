@@ -317,3 +317,5 @@ html{position:fixed;width:100%;height:100%;overflow:hidden}
 .setting input[type=color]{width:44px;height:28px;border:0;background:none}
 .setting[aria-pressed=true] b{color:#8fe3c0}
 .settings-page .version{text-align:center;font-size:12px;color:#aab2c8;margin-top:14px}
+html.signed-in #login-screen{display:none!important}
+html.signed-in #app-screen.hidden{display:flex!important}
