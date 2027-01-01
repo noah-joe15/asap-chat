@@ -144,6 +144,7 @@ export function startSolarSystem() {
     let frame = 0, last = 0, clock = 0;
     function loop(now) {
         frame = requestAnimationFrame(loop);
+        if (document.body.classList.contains("planet-on")) return;
         // on phones the planets rest while a chat is open, to keep it responsive
         if (phone.matches && document.getElementById("input-area").classList.contains("input-visible")) return;
         if (now - last < (phone.matches ? 66 : 33)) return; // 30 frames a second saves battery

@@ -246,6 +246,7 @@
                         class="chat-header-name"
                     ></div>
 
+                    <button id="planet-btn" class="icon-btn" title="Chat theme" type="button"><i class="fa-solid fa-globe"></i></button>
                     <button id="timer-btn" class="icon-btn hidden" title="Disappearing messages" type="button"><i class="fa-solid fa-clock"></i></button>
                     <button id="block-btn" class="chip-btn hidden" type="button">Block</button>
                     <button id="add-member-btn" class="icon-btn hidden" title="Add members" type="button"><i class="fa-solid fa-user-plus"></i></button>
@@ -430,6 +431,7 @@ import { pack, unpack, showText, setupComposer } from "./extras.js";
 import "./icons.js";
 import { openSettings } from "./settings.js";
 import "./stability.js";
+import { planets, showPlanet } from "./planet.js";
 import { paintReactions, openFontStudio, solarOn, toggleSolar } from "./ui.js";
 import { localKeys, syncKeys, encrypt, decrypt } from "./crypto.js";
 
@@ -479,7 +481,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.8.0";
+const APP_VERSION = "5.9.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -801,7 +803,7 @@ function startApp() {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Messages to someone who is not ready yet now wait and send by themselves.</p>
+        <p>Pick a planet theme with the globe button in a chat, and save photos you receive.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -1155,6 +1157,55 @@ function postMessage(chatId, data) {
 
 /* Photos and files travel inside the encrypted message, so they must stay small */
 const photoUrls = [];
+// Phones can put the picture in the photo library through the share sheet; computers download it
+async function savePhoto(file) {
+    try {
+        if (matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [file] })) return await navigator.share({ files: [file] });
+    } catch (error) {
+        if (error.name === "AbortError") return;
+    }
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = file.name;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+}
+
+/* Each person picks a planet for each chat; the choice stays on their device */
+function applyPlanet(chatId) {
+    const name = chatId && localStorage.getItem(`planet:${chatId}`);
+    const info = planets.find(p => p[0] === name);
+    try { showPlanet(info ? name : null, document.querySelector(".chat-main")); }
+    catch (error) { console.warn("Planet theme:", error); showPlanet(null); document.body.classList.remove("planet-on"); return; }
+    document.body.classList.toggle("planet-on", !!info);
+    if (info) document.documentElement.style.setProperty("--planet", info[1]);
+}
+document.getElementById("planet-btn").onclick = e => {
+    e.stopPropagation();
+    const chatId = currentChatId;
+    const chosen = localStorage.getItem(`planet:${chatId}`) || "";
+    modalTitle.textContent = "Choose your planet";
+    modalContent.innerHTML = '<div class="planet-grid">' + [["", "#444c5e"], ...planets].map(([name, colour]) =>
+        `<button type="button" data-planet="${name}" class="${name === chosen ? "on" : ""}" style="--c:${colour}"><i></i>${name || "Default"}</button>`).join("") + '</div><p class="planet-fact"></p>';
+    const fact = modalContent.querySelector(".planet-fact");
+    const show = name => (fact.textContent = planets.find(p => p[0] === name)?.[2] || "The galaxy background. Only you see your choice.");
+    show(chosen);
+    modalContent.querySelectorAll("[data-planet]").forEach(button => button.onclick = event => {
+        event.stopPropagation();
+        const name = button.dataset.planet;
+        if (name) localStorage.setItem(`planet:${chatId}`, name); else localStorage.removeItem(`planet:${chatId}`);
+        modalContent.querySelector(".on")?.classList.remove("on");
+        button.classList.add("on");
+        show(name);
+        if (currentChatId === chatId) applyPlanet(chatId);
+    });
+    modalSave.textContent = "Done";
+    modalSave.onclick = () => modal.classList.add("hidden");
+    modal.classList.remove("hidden");
+};
+
 function photoView(data) {
     const img = document.createElement("img");
     img.className = "chat-photo";
@@ -1170,7 +1221,14 @@ function photoView(data) {
         viewer.className = "photo-viewer";
         const big = document.createElement("img");
         big.src = img.src;
-        viewer.append(big);
+        const save = document.createElement("button");
+        save.type = "button";
+        save.className = "save-photo";
+        save.textContent = "Save photo";
+        let file = null; // prepared now, so the tap can open the share sheet at once
+        fetch(img.src).then(r => r.blob()).then(blob => (file = new File([blob], `hidden-lobby-${Date.now()}.jpg`, { type: "image/jpeg" })));
+        save.onclick = e => { e.stopPropagation(); if (file) savePhoto(file); };
+        viewer.append(big, save);
         viewer.onclick = e => { e.stopPropagation(); viewer.remove(); };
         document.body.append(viewer);
     };
@@ -1896,6 +1954,7 @@ function closeChat() {
     currentChatId = chatData = null;
     photoUrls.splice(0).forEach(url => URL.revokeObjectURL(url));
     watchPresence(null);
+    applyPlanet(null);
     composer.clear();
     messageInput.blur();
     chatHeader.classList.add("hidden");
@@ -1973,6 +2032,7 @@ async function openChat(
     typingIndicator.classList.add("hidden");
     clearTimeout(typingTimer);
     markRead();
+    applyPlanet(chatId);
     watchPresence(chatId.includes("_") ? chatId.split("_").find(id => id !== currentUser.uid) : null);
 
     const headerAvatar = document.querySelector(".chat-header-avatar");
