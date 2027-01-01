@@ -27,6 +27,7 @@ function openStore(mode, run) {
 }
 
 const load = uid => store("readonly", s => s.get(uid));
+export const localKeys = uid => load(uid).catch(() => null);
 const save = (uid, keys) => store("readwrite", s => s.put(keys, uid));
 
 async function makePair(extractable) {

@@ -23,9 +23,10 @@
     <!-- Font Awesome -->
 
     <!-- Tailwind -->
-    <script src="https://cdn.tailwindcss.com"></script>
+    
 
     <!-- Main CSS -->
+    <link rel="stylesheet" href="tw.css">
     <link rel="stylesheet" href="style.css">
     <script>
         try { if (localStorage.getItem("session")) document.documentElement.classList.add("signed-in", "returning"); } catch (e) {}
@@ -430,7 +431,7 @@ import "./icons.js";
 import { openSettings } from "./settings.js";
 import "./stability.js";
 import { paintReactions, openFontStudio, solarOn, toggleSolar } from "./ui.js";
-import { syncKeys, encrypt, decrypt } from "./crypto.js";
+import { localKeys, syncKeys, encrypt, decrypt } from "./crypto.js";
 
 import {
     initializeApp
@@ -478,7 +479,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.6.0";
+const APP_VERSION = "5.7.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -493,8 +494,9 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 // App Check: proves to Firebase that requests come from this site (the site key is public)
+const APP_CHECK = false; // turn on once reCAPTCHA lists this site's domain
 try {
-    initializeAppCheck(app, {
+    if (APP_CHECK) initializeAppCheck(app, {
         provider: new ReCaptchaV3Provider("6LfKz1QuAAAAAFzVYntQGBx8jnkQYtRsw-x8yLoG"),
         isTokenAutoRefreshEnabled: true
     });
@@ -799,7 +801,7 @@ function startApp() {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Newest chats are now on top, and the typing cursor stays in the box.</p>
+        <p>Chats open faster and notifications match your messages.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -823,7 +825,15 @@ function enterApp(user) {
     localStorage.setItem("session", user.uid);
     document.documentElement.classList.remove("signed-in");
     setTimeout(() => beat(true), 500);
-    keysReady = setupAccount(user);
+    const full = setupAccount(user).then(keys => {
+        localStorage.setItem(`keysReady:${user.uid}`, "1");
+        keysReady = Promise.resolve(keys);
+        return keys;
+    });
+    keysReady = localStorage.getItem(`keysReady:${user.uid}`)
+        ? localKeys(user.uid).then(keys => keys || full)
+        : full;
+    full.catch(() => {});
     keysReady.catch(e => alert("Encryption could not start: " + e.message));
     const cached = localStorage.getItem(`photo:${user.uid}`);
     if (cached) showMyPhoto(cached);
@@ -983,8 +993,9 @@ async function revealNow(bubble, msg) {
             box.replaceChildren(audio);
         } else {
             bubble.dataset.quote = unpack(plain).t.slice(0, 120);
-            await namesReady;
             showText(box, plain, memberNames, myName, bubble);
+            const chatId = currentChatId;
+            namesReady.then(() => { if (currentChatId === chatId && memberNames.length) showText(box, plain, memberNames, myName, bubble); });
         }
         if (atBottom) messagesContainer.scrollTop = messagesContainer.scrollHeight;
     } catch (e) {
@@ -1099,7 +1110,7 @@ function loadMembers(chat) {
     const key = currentChatId + chat.members.join();
     if (key === memberKey) return;
     memberKey = key;
-    namesReady = Promise.all(chat.members.map(async id => ({ id, ...(await getDoc(doc(db, "users", id))).data() }))).then(list => {
+    namesReady = Promise.all(chat.members.map(async id => ({ id, ...(await quickDoc(doc(db, "users", id))).data() }))).then(list => {
         memberList = list;
         memberNames = list.map(u => u.username).filter(Boolean);
         myName = list.find(u => u.id === currentUser.uid)?.username || "";
@@ -1541,6 +1552,16 @@ function listTime(at) {
     return days === 1 ? "Yesterday" : date.toLocaleDateString([], { day: "numeric", month: "short" });
 }
 
+const fetched = new Set();
+function prefetch(items) {
+    for (const item of items.slice(0, 6)) {
+        const id = item.dataset.id;
+        if (!id || fetched.has(id)) continue;
+        fetched.add(id);
+        setTimeout(() => getDocs(query(collection(db, "chats", id, "messages"), orderBy("timestamp", "desc"), limit(25))).catch(() => fetched.delete(id)), 800);
+    }
+}
+
 function loadChats() {
 
     if (unsubscribeChats) {
@@ -1745,6 +1766,7 @@ function loadChats() {
 
 
                             div.dataset.at = at;
+                            div.dataset.id = docSnap.id;
                             return div;
 
                         }
@@ -1756,7 +1778,8 @@ function loadChats() {
                 fragment.append(...items.sort((a, b) => b.dataset.at - a.dataset.at));
                 chatsList.replaceChildren(fragment);
                 try { localStorage.setItem(`chatList:${currentUser.uid}`, chatsList.innerHTML); } catch {}
-                chatListReady = true;
+                if (!snapshot.metadata?.fromCache) chatListReady = true;
+                prefetch(items);
                 document.getElementById("chat-search").dispatchEvent(new Event("input"));
 
             },
@@ -1925,6 +1948,7 @@ async function openChat(
 
 
     let initialLoad = true;
+    const openedAt = Date.now();
 
 
     unsubscribeMessages =
@@ -1942,7 +1966,7 @@ async function openChat(
                         return;
                     }
                     renderMessage(change.doc);
-                    if (!initialLoad && change.doc.data().senderId !== currentUser.uid) {
+                    if (!initialLoad && change.doc.data().senderId !== currentUser.uid && (change.doc.data().timestamp?.toMillis() || Date.now()) > openedAt - 5000) {
                         ding();
                         markRead();
                     }
@@ -1960,6 +1984,14 @@ async function openChat(
                     }
                 );
 
+            },
+            error => {
+                console.error("Messages could not load:", error);
+                if (currentChatId !== chatId) return;
+                const note = document.createElement("div");
+                note.className = "system-note";
+                note.textContent = `Messages could not load (${error.code || error.message}). Open the chat again.`;
+                messagesContainer.append(note);
             }
         );
 
