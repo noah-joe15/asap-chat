@@ -38,7 +38,7 @@ function decorate() {
         if (name) name.style.color = colors[[...sender].reduce((a, c) => a + c.codePointAt(0), 0) % colors.length];
         const time = node.querySelector(".msg-time");
         const clock = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-        const prefix = time.textContent.includes("Not encrypted") ? "unlocked " : "";
+        const prefix = time.textContent.includes("Not encrypted") ? "Not encrypted · " : "";
         if (time.firstChild?.nodeType === 3 && time.firstChild.textContent !== prefix + clock + " ") time.firstChild.textContent = prefix + clock + " ";
         const text = node.querySelector(".message-text");
         node.classList.toggle("big-emoji", !!text && !text.querySelector(".quote") && /^(\p{Extended_Pictographic}|\uFE0F|\u200D|\s){1,12}$/u.test(text.textContent.trim()));

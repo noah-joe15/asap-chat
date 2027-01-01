@@ -321,3 +321,7 @@ html.signed-in #login-screen{display:none!important}
 html.signed-in #app-screen.hidden{display:flex!important}
 html.returning #loading-screen{display:none!important}
 .chat-when{float:right;margin-left:8px;font-size:11px;color:#aab2c8}
+.waiting-note{align-self:flex-end;flex:none;max-width:82%;margin-top:6px;padding:8px 10px;border-radius:10px;border:1px dashed #53d6ff88;background:#005c4b99;overflow-wrap:anywhere}
+.waiting-note span{display:block;white-space:pre-wrap}
+.waiting-note small{display:block;font-size:11px;opacity:.8;margin-top:4px}
+.waiting-note button{font-size:12px;text-decoration:underline;margin-top:4px}

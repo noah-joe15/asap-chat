@@ -479,7 +479,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.7.0";
+const APP_VERSION = "5.8.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -801,7 +801,7 @@ function startApp() {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Chats open faster and notifications match your messages.</p>
+        <p>Messages to someone who is not ready yet now wait and send by themselves.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -825,6 +825,7 @@ function enterApp(user) {
     localStorage.setItem("session", user.uid);
     document.documentElement.classList.remove("signed-in");
     setTimeout(() => beat(true), 500);
+    setTimeout(() => { checkMyKey(); sendWaiting(); }, 4000);
     const full = setupAccount(user).then(keys => {
         localStorage.setItem(`keysReady:${user.uid}`, "1");
         keysReady = Promise.resolve(keys);
@@ -947,7 +948,8 @@ async function encryptFor(chatId, text) {
     for (const uid of chat.data().members) {
         const user = uid === currentUser.uid ? null : (await getDoc(doc(db, "users", uid))).data();
         const key = user ? user.publicKey : mine.publicKey;
-        if (!key) throw new Error(`${user?.username || "A member"} needs to open the updated app once before you can send them messages.`);
+        if (!key && chat.data().type === "group") continue;
+        if (!key) throw Object.assign(new Error(`${user?.username || "A member"} needs to open the updated app once before you can send them messages.`), { code: "no-key" });
         recipients[uid] = key;
     }
     return encrypt(mine, recipients, text);
@@ -1280,6 +1282,66 @@ document.getElementById("settings-btn").onclick = e => {
         blockedPeople: () => Promise.all([...myBlocked].map(async id => ({ id, name: (await getDoc(doc(db, "users", id))).data()?.username || "User" })))
     });
 };
+
+/* Waiting messages stay on this device until they can be encrypted for the other person */
+const waitingKey = () => `waiting:${currentUser.uid}`;
+const waitingList = () => { try { return JSON.parse(localStorage.getItem(waitingKey())) || []; } catch { return []; } };
+const saveWaiting = list => localStorage.setItem(waitingKey(), JSON.stringify(list));
+function keepForLater(chatId, text, payload) {
+    saveWaiting([...waitingList(), { id: crypto.randomUUID(), chatId, text, payload }]);
+    showWaiting();
+}
+function showWaiting() {
+    messagesContainer.querySelectorAll(".waiting-note").forEach(note => note.remove());
+    if (!currentUser || !currentChatId) return;
+    for (const item of waitingList().filter(w => w.chatId === currentChatId)) {
+        const note = document.createElement("div");
+        note.className = "waiting-note";
+        note.innerHTML = `<span>${esc(item.text)}</span><small><i class="fa-solid fa-clock"></i> Sends when ${esc(chatHeaderName.textContent)} next opens the app</small><button type="button">Cancel</button>`;
+        note.querySelector("button").onclick = () => { saveWaiting(waitingList().filter(w => w.id !== item.id)); note.remove(); };
+        messagesContainer.append(note);
+    }
+    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+let sendingWaiting = false;
+async function sendWaiting() {
+    if (!currentUser || !isOnline || sendingWaiting || !waitingList().length) return;
+    sendingWaiting = true;
+    const stuck = new Set(); // keep the order inside each chat
+    try {
+        for (const item of waitingList()) {
+            if (stuck.has(item.chatId)) continue;
+            try {
+                const me = await getDoc(doc(db, "users", currentUser.uid));
+                const enc = await encryptFor(item.chatId, item.payload);
+                if (!waitingList().some(w => w.id === item.id)) continue; // cancelled meanwhile
+                await postMessage(item.chatId, { type: "text", enc, ...(await expiry(item.chatId)), senderId: currentUser.uid, senderName: me.data()?.username || "User", timestamp: serverTimestamp() });
+                saveWaiting(waitingList().filter(w => w.id !== item.id));
+                updateDoc(doc(db, "chats", item.chatId), Object.fromEntries((await getDoc(doc(db, "chats", item.chatId))).data().members.filter(id => id !== currentUser.uid).map(id => [`unreadCounts.${id}`, increment(1)]))).catch(console.warn);
+            } catch (error) {
+                stuck.add(item.chatId);
+                if (error.code !== "no-key") console.warn(error);
+            }
+        }
+    } finally {
+        sendingWaiting = false;
+        showWaiting();
+    }
+}
+setInterval(sendWaiting, 20000);
+
+// If this device's public key ever failed to save, put it back, so friends are never stuck
+async function checkMyKey() {
+    if (!currentUser || !keysReady) return;
+    try {
+        const keys = await keysReady;
+        const me = await getDoc(doc(db, "users", currentUser.uid));
+        if (me.exists() && !me.data().publicKey) await updateDoc(me.ref || doc(db, "users", currentUser.uid), { publicKey: keys.publicKey });
+    } catch (error) {
+        console.warn("Key check failed:", error);
+    }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkMyKey(); sendWaiting(); } });
 
 /* Disappearing messages: the timer applies to messages sent after it is set */
 const timers = [[0, "Off"], [3600, "1 hour"], [86400, "1 day"], [604800, "1 week"]];
@@ -1973,6 +2035,7 @@ async function openChat(
                 });
                 initialLoad = false;
                 paintTicks();
+                showWaiting();
 
 
                 requestAnimationFrame(
@@ -2295,6 +2358,8 @@ sendBtn.addEventListener("click", e => {
                 timestamp: serverTimestamp()
             });
         } catch (error) {
+            // the other person has no encryption key yet: keep the message and send it later
+            if (error.code === "no-key") return keepForLater(chatId, text, payload);
             console.error(error);
             // give the words back so nothing is lost
             if (currentChatId === chatId) {
