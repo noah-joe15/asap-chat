@@ -481,7 +481,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.9.0";
+const APP_VERSION = "5.10.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -803,7 +803,7 @@ function startApp() {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Pick a planet theme with the globe button in a chat, and save photos you receive.</p>
+        <p>Planet themes now show real continents, moons, satellites and asteroid belts. Uses less data.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -1674,11 +1674,13 @@ function listTime(at) {
 
 const fetched = new Set();
 function prefetch(items) {
-    for (const item of items.slice(0, 6)) {
+    if (navigator.connection?.saveData) return;
+    for (const item of items.slice(0, 3)) {
         const id = item.dataset.id;
-        if (!id || fetched.has(id)) continue;
+        if (!id || fetched.has(id) || localStorage.getItem(`fetched:${id}`) === item.dataset.at) continue;
+        localStorage.setItem(`fetched:${id}`, item.dataset.at); // again only after something new arrives
         fetched.add(id);
-        setTimeout(() => getDocs(query(collection(db, "chats", id, "messages"), orderBy("timestamp", "desc"), limit(25))).catch(() => fetched.delete(id)), 800);
+        setTimeout(() => getDocs(query(collection(db, "chats", id, "messages"), orderBy("timestamp", "desc"), limit(10))).catch(() => fetched.delete(id)), 800);
     }
 }
 
