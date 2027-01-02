@@ -346,6 +346,7 @@
                     <button id="emoji-btn" class="mic-btn" title="Emojis" type="button"><i class="fa-solid fa-face-smile"></i></button>
                     <button id="attach-btn" class="mic-btn" title="Send a photo or file" type="button"><i class="fa-solid fa-paperclip"></i></button>
                     <input id="attach-input" type="file" hidden>
+                    <button id="rocket-btn" class="mic-btn" title="Meteor or orbit message" type="button"><i class="fa-solid fa-rocket"></i></button>
                     <textarea id="message-input" rows="1" autocomplete="off" placeholder="Type a message..." class="message-input"></textarea>
 
 
@@ -431,6 +432,7 @@ import { pack, unpack, showText, setupComposer } from "./extras.js";
 import "./icons.js";
 import { openSettings } from "./settings.js";
 import "./stability.js";
+import { present, specialMenu } from "./orbit.js";
 import { planets, showPlanet } from "./planet.js";
 import { paintReactions, openFontStudio, solarOn, toggleSolar } from "./ui.js";
 import { localKeys, syncKeys, encrypt, decrypt } from "./crypto.js";
@@ -481,7 +483,7 @@ import {
    CONFIG
 ========================================================= */
 
-const APP_VERSION = "5.10.0";
+const APP_VERSION = "5.11.0";
 
 const firebaseConfig = {
     apiKey: "AIzaSyCEMqKLVJnjEwTGe3XKGzsVZqrrr2gU4xg",
@@ -803,7 +805,7 @@ function startApp() {
     document.getElementById("update-dot").classList.toggle("hidden", localStorage.getItem("appVersion") === APP_VERSION);
 
     updateMessage.innerHTML = `<strong>What's new</strong>
-        <p>Planet themes now show real continents, moons, satellites and asteroid belts. Uses less data.</p>
+        <p>New: the rocket button sends meteor messages and time-capsule orbit messages.</p>
         <button id="refresh-app-btn" class="update-btn">Refresh app</button>`;
     document.getElementById("refresh-app-btn").onclick = () => window.location.reload();
 
@@ -1345,8 +1347,8 @@ document.getElementById("settings-btn").onclick = e => {
 const waitingKey = () => `waiting:${currentUser.uid}`;
 const waitingList = () => { try { return JSON.parse(localStorage.getItem(waitingKey())) || []; } catch { return []; } };
 const saveWaiting = list => localStorage.setItem(waitingKey(), JSON.stringify(list));
-function keepForLater(chatId, text, payload) {
-    saveWaiting([...waitingList(), { id: crypto.randomUUID(), chatId, text, payload }]);
+function keepForLater(chatId, text, payload, extras) {
+    saveWaiting([...waitingList(), { id: crypto.randomUUID(), chatId, text, payload, extras }]);
     showWaiting();
 }
 function showWaiting() {
@@ -1373,7 +1375,7 @@ async function sendWaiting() {
                 const me = await getDoc(doc(db, "users", currentUser.uid));
                 const enc = await encryptFor(item.chatId, item.payload);
                 if (!waitingList().some(w => w.id === item.id)) continue; // cancelled meanwhile
-                await postMessage(item.chatId, { type: "text", enc, ...(await expiry(item.chatId)), senderId: currentUser.uid, senderName: me.data()?.username || "User", timestamp: serverTimestamp() });
+                await postMessage(item.chatId, { type: "text", enc, ...withExtras(await expiry(item.chatId), item.extras), senderId: currentUser.uid, senderName: me.data()?.username || "User", timestamp: serverTimestamp() });
                 saveWaiting(waitingList().filter(w => w.id !== item.id));
                 updateDoc(doc(db, "chats", item.chatId), Object.fromEntries((await getDoc(doc(db, "chats", item.chatId))).data().members.filter(id => id !== currentUser.uid).map(id => [`unreadCounts.${id}`, increment(1)]))).catch(console.warn);
             } catch (error) {
@@ -1400,6 +1402,23 @@ async function checkMyKey() {
     }
 }
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { checkMyKey(); sendWaiting(); } });
+
+document.getElementById("rocket-btn").onclick = e => {
+    e.stopPropagation();
+    const chatId = currentChatId;
+    if (!messageInput.value.trim()) return alert("Write your message first, then tap the rocket.");
+    modalTitle.textContent = "Launch your message";
+    const launch = extras => {
+        modal.classList.add("hidden");
+        if (currentChatId !== chatId) return;
+        nextExtras = extras;
+        sendBtn.click();
+        nextExtras = {};
+    };
+    modalSave.textContent = "Send into orbit";
+    modalSave.onclick = specialMenu(modalContent, launch);
+    modal.classList.remove("hidden");
+};
 
 /* Disappearing messages: the timer applies to messages sent after it is set */
 const timers = [[0, "Off"], [3600, "1 hour"], [86400, "1 day"], [604800, "1 week"]];
@@ -2307,7 +2326,7 @@ function renderMessage(
     if (msg.expiresAt) { bubble.dataset.expires = msg.expiresAt; bubble.classList.add("timed"); }
     paintReactions(bubble, msg.reactions, currentUser.uid);
     messagesContainer.appendChild(bubble);
-    if (msg.enc) reveal(bubble, msg);
+    present(bubble, msg, isMe, () => msg.enc && reveal(bubble, msg));
 
 }
 
@@ -2397,6 +2416,12 @@ messageInput.addEventListener(
 
 // The box empties on the first tap; messages are then sent one after another, in order
 let outbox = Promise.resolve();
+let nextExtras = {}; // set by the rocket button for the next message only
+// a disappearing timer starts counting when an orbit message opens, not before
+function withExtras(expires, extras = {}) {
+    if (extras.opensAt && expires.expiresAt) expires = { expiresAt: expires.expiresAt + extras.opensAt - Date.now() };
+    return { ...expires, ...extras };
+}
 
 sendBtn.addEventListener("click", e => {
     e.preventDefault();
@@ -2406,6 +2431,8 @@ sendBtn.addEventListener("click", e => {
 
     const chatId = currentChatId;
     const payload = pack(text, composer.reply);
+    const extras = nextExtras;
+    nextExtras = {};
     composer.clear();
 
     outbox = outbox.then(async () => {
@@ -2414,14 +2441,14 @@ sendBtn.addEventListener("click", e => {
             await postMessage(chatId, {
                 type: "text",
                 enc: await encryptFor(chatId, payload),
-                ...(await expiry(chatId)),
+                ...withExtras(await expiry(chatId), extras),
                 senderId: currentUser.uid,
                 senderName: userDoc.exists() ? userDoc.data().username : "User",
                 timestamp: serverTimestamp()
             });
         } catch (error) {
             // the other person has no encryption key yet: keep the message and send it later
-            if (error.code === "no-key") return keepForLater(chatId, text, payload);
+            if (error.code === "no-key") return keepForLater(chatId, text, payload, extras);
             console.error(error);
             // give the words back so nothing is lost
             if (currentChatId === chatId) {

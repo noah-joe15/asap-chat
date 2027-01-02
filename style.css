@@ -339,3 +339,16 @@ body.planet-on .msg-bubble.sent.first::before{border-top-color:color-mix(in srgb
 .photo-viewer{flex-direction:column;gap:12px}
 .photo-viewer img{min-height:0}
 .save-photo{flex:none;padding:10px 22px;border-radius:99px;background:#00a884;font-weight:700;margin-bottom:env(safe-area-inset-bottom)}
+.orbit-note{display:flex;gap:8px;align-items:center;font-size:12px;color:#ffd166;margin-top:4px;clear:both}
+.msg-bubble.capsule{border:1px solid #ffd16688}
+.orbit-satellite{position:absolute;top:76px;right:12px;z-index:5;display:flex;align-items:center;gap:6px;padding:7px 12px;border-radius:99px;background:#111524e6;border:1px solid #ffd16688;font-size:12px;color:#ffd166;animation:circle 7s linear infinite}
+.orbit-satellite.hidden{display:none}
+@keyframes circle{0%,100%{transform:translate(0,0)}25%{transform:translate(-8px,6px)}50%{transform:translate(-16px,0)}75%{transform:translate(-8px,-6px)}}
+.meteor{position:fixed;z-index:110;top:12%;left:0;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 0 18px 8px #ffb347,0 0 44px 18px #ff5e2b88;pointer-events:none;animation:fall 1.3s cubic-bezier(.4,.1,.8,1) forwards}
+.meteor::after{content:"";position:absolute;right:9px;top:6px;width:190px;height:6px;transform-origin:right center;transform:rotate(38deg);background:linear-gradient(90deg,transparent,#ffb347cc,#fff);border-radius:6px}
+@keyframes fall{from{transform:translate(-30px,-40px)}to{transform:translate(72vw,64vh) scale(1.5)}}
+.msg-bubble.landed{animation:land .5s ease}
+@keyframes land{0%{transform:scale(1.12);box-shadow:0 0 30px 10px #ffb347}100%{transform:none}}
+.orbit-presets{display:flex;gap:8px;margin:6px 0}
+.orbit-presets button{flex:1;padding:8px;border-radius:10px;background:#ffffff17;font-size:13px}
+@media (max-width:420px){.voice-controls{gap:2px}.voice-controls .mic-btn{width:32px}}

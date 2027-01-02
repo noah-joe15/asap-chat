@@ -1,5 +1,5 @@
 // Keeps the app inside the visible screen, and updates it automatically.
-export const VERSION = "5.10.0"; // keep the same as version.json
+export const VERSION = "5.11.0"; // keep the same as version.json
 const root = document.documentElement.style;
 
 // iPhones scroll and resize the page behind our back: follow the area you can really see
@@ -16,7 +16,7 @@ function fitScreen() {
 fitScreen();
 
 // Auto update: a tiny version check; files are fetched again only when there is a new version
-const files = ["./", "index.html", "style.css", "tw.css", "ui.js", "planet.js", "settings.js", "extras.js", "icons.js", "crypto.js", "solar.js", "stability.js", "loading.js"];
+const files = ["./", "index.html", "style.css", "tw.css", "ui.js", "orbit.js", "planet.js", "settings.js", "extras.js", "icons.js", "crypto.js", "solar.js", "stability.js", "loading.js"];
 let pending = null;
 async function check() {
     try {

@@ -299,7 +299,7 @@ if (touch) {
     // Tapping send must not close the keyboard
     // iPhones ignore preventDefault on pointerdown: cancel the touch itself and click on release,
     // so the keyboard stays open and the button does not move from under the finger
-    ["send-btn", "emoji-btn", "mic-btn", "attach-btn"].forEach(id => {
+    ["send-btn", "emoji-btn", "mic-btn", "attach-btn", "rocket-btn"].forEach(id => {
         const button = $(id);
         let start = null;
         button.addEventListener("touchstart", e => { e.preventDefault(); start = e.touches[0]; }, { passive: false });
